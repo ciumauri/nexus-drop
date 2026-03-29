@@ -1,11 +1,11 @@
 # Override para desenvolvimento local (docker-compose -f docker-compose.yml -f docker-compose.dev.yml up)
-version: '3.8'
+version: "3.8"
 
 services:
   api:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.dev
     volumes:
       - .:/app
       - /app/__pycache__
@@ -24,7 +24,7 @@ services:
   api-dev:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.dev
     container_name: nexus-api-dev
     volumes:
       - .:/app
@@ -48,7 +48,7 @@ services:
   worker-dev:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.dev
     container_name: nexus-worker-dev
     volumes:
       - .:/app

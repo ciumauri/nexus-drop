@@ -10,7 +10,7 @@ if [ ! -f .env ]; then
     echo "✅ Please edit .env file with your API keys"
 fi
 
-# Start development environment
+# Start development environment with the correct Dockerfile
 echo "🐳 Starting development containers..."
 docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
