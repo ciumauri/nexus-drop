@@ -1,0 +1,90 @@
+# Override para desenvolvimento local (docker-compose -f docker-compose.yml -f docker-compose.dev.yml up)
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - .:/app
+      - /app/__pycache__
+    command: >
+      sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
+    environment:
+      - DEBUG=true
+      - LOG_LEVEL=debug
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+
+  # Serviço adicional para desenvolvimento com hot reload
+  api-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nexus-api-dev
+    volumes:
+      - .:/app
+      - /app/__pycache__
+    command: >
+      sh -c "uvicorn src.main:app --host 0.0.0.0 --port 8001 --reload --log-level debug"
+    environment:
+      - DEBUG=true
+      - LOG_LEVEL=debug
+      - DATABASE_URL=postgresql://nexus_admin:nexus_pass@db:5432/nexus_global
+      - REDIS_URL=redis://redis:6379/0
+    ports:
+      - "8001:8001"
+    depends_on:
+      - db
+      - redis
+    profiles:
+      - dev
+
+  # Worker para desenvolvimento de tarefas assíncronas
+  worker-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nexus-worker-dev
+    volumes:
+      - .:/app
+    command: >
+      sh -c "python -c 'print(\"Worker development ready\")' && sleep infinity"
+    environment:
+      - DEBUG=true
+      - DATABASE_URL=postgresql://nexus_admin:nexus_pass@db:5432/nexus_global
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    profiles:
+      - worker
+
+  # Ferramentas de desenvolvimento
+  adminer:
+    image: adminer:latest
+    container_name: nexus-adminer
+    ports:
+      - "8080:8080"
+    environment:
+      - ADMINER_DEFAULT_SERVER=db
+    depends_on:
+      - db
+    profiles:
+      - tools
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: nexus-redis-commander
+    ports:
+      - "8081:8081"
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    depends_on:
+      - redis
+    profiles:
+      - tools

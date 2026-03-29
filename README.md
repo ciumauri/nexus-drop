@@ -20,24 +20,48 @@ cp .env.example .env
 nano .env
 ```
 
-### 2. Iniciar Sistema
+### 2. Escolher o Ambiente
+
+#### Desenvolvimento (com hot reload)
 
 ```bash
-# Script automático (recomendado)
-./scripts/start.sh
+# Usar Makefile (recomendado)
+make dev
 
 # Ou manualmente
-docker-compose up --build
+./scripts/dev.sh
+
+# Com ferramentas de desenvolvimento
+make dev-tools
+```
+
+#### Produção
+
+```bash
+# Usar Makefile (recomendado)
+make prod
+
+# Ou manualmente
+./scripts/prod.sh
+
+# Com monitoramento
+make prod-monitoring
+
+# Com nginx reverse proxy
+make prod-nginx
 ```
 
 ### 3. Verificar Status
 
 ```bash
 # Health check
-curl http://localhost:8000/health
+make health
 
-# Status dos marketplaces
-curl http://localhost:8000/marketplaces/status
+# Ver logs
+make logs
+
+# Status dos serviços
+make status
 ```
 
 ## 📊 Endpoints da API
@@ -207,24 +231,56 @@ nexus-drop/
 │   ├── Application/      # Casos de uso
 │   └── Infrastructure/   # APIs e persistência
 ├── alembic/             # Migrations
-├── docker/              # Config Docker
-└── scripts/             # Scripts utilitários
+├── docker/              # Config Docker produção
+├── scripts/             # Scripts utilitários
+└── Makefile            # Comandos automatizados
 ```
 
-### Comandos Úteis
+### Comandos Úteis (Makefile)
 
 ```bash
-# Nova migration
-docker-compose exec api alembic revision --autogenerate -m "description"
+# Desenvolvimento
+make dev              # Iniciar ambiente dev
+make dev-tools        # Com Adminer/Redis-Commander
+make test             # Rodar testes
+make lint             # Linting do código
+make format           # Formatar código
 
-# Aplicar migrations
-docker-compose exec api alembic upgrade head
+# Produção
+make prod             # Iniciar produção
+make build            # Buildar imagens
+make deploy           # Deploy completo
 
-# Logs
-docker-compose logs -f api
+# Banco de dados
+make migrate          # Rodar migrations
+make migration        # Criar nova migration
+make db-shell         # Acessar PostgreSQL
 
-# Debug mode
-docker-compose exec api python -m pytest
+# Utilitários
+make logs             # Ver logs
+make shell            # Shell do container
+make health           # Health check
+make clean            # Limpar containers
+make status           # Status dos serviços
+```
+
+### Perfis Docker
+
+```bash
+# Apenas API com hot reload
+docker-compose -f docker-compose.yml -f docker-compose.dev.yml up api
+
+# Com worker assíncrono
+docker-compose -f docker-compose.yml -f docker-compose.dev.yml --profile worker up
+
+# Com ferramentas de debug
+docker-compose -f docker-compose.yml -f docker-compose.dev.yml --profile tools up
+
+# Produção com monitoramento
+docker-compose -f docker-compose.yml -f docker-compose.prod.yml --profile monitoring up
+
+# Produção com nginx
+docker-compose -f docker-compose.yml -f docker-compose.prod.yml --profile nginx up
 ```
 
 ## 📝 Licença
