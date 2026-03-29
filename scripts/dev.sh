@@ -14,6 +14,17 @@ fi
 echo "🐳 Starting development containers..."
 docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
+# Show service URLs after startup
+echo ""
+echo "✅ Serviços iniciados em modo desenvolvimento"
+echo "Web: http://localhost:3001"
+echo "API: http://localhost:8001"
+echo ""
+echo "📊 Documentação: http://localhost:8001/docs"
+echo "🔍 Health Check: http://localhost:8001/health"
+echo "🛠️  Adminer (DB): http://localhost:8080"
+echo "🔴 Redis Commander: http://localhost:8081"
+
 # Alternative commands for specific profiles:
 # Only API with hot reload: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up api
 # With worker: docker-compose -f docker-compose.yml -f docker-compose.dev.yml --profile worker up
