@@ -4,7 +4,7 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 
 ## 🏗️ Arquitetura
 
-- **Domain**: Entidades de negócio e frameworks de marketing (10 passos + 7 pecados)
+- **Domain**: Entidades de negócio e frameworks de marketing (10 passos de impulso + 4 gatilhos emocionais implementados)
 - **Application**: Casos de uso e orquestração de IA
 - **Infrastructure**: APIs, marketplaces, persistência e cache
 
@@ -67,13 +67,14 @@ make logs
 make status
 ```
 
-**Serviços disponíveis:**
+**Serviços (porta padrão da API no host: 9000; altere com `API_HOST_PORT` no `.env` se necessário):**
 
-- **API Principal**: http://localhost:9000
-- **API Dev**: http://localhost:9001
-- **Documentação**: http://localhost:9000/docs
-- **Adminer (DB)**: http://localhost:9080
-- **Redis Commander**: http://localhost:9081
+- **API principal** (`make dev` / `docker compose … up`): http://localhost:9000
+- **Documentação (Swagger)**: http://localhost:9000/docs
+- **Segunda instância da API** (porta 8001 *dentro* do container, 9001 no host): exige perfil `dev` — `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up`
+- **Adminer** e **Redis Commander**: apenas com perfil `tools` — `make dev-tools` ou `--profile tools` (9080 e 9081)
+
+**Redis no host:** o compose publica Redis em **6380** por padrão (`REDIS_HOST_PORT`) para evitar conflito com Redis local na 6379. Dentro da rede Docker a API usa `redis://redis:6379/0`.
 
 ## 📊 Endpoints da API
 
@@ -97,6 +98,14 @@ curl -X POST http://localhost:9000/campaign/generate \
 curl http://localhost:9000/framework/steps
 ```
 
+### Outros endpoints úteis
+
+```bash
+curl http://localhost:9000/
+curl http://localhost:9000/marketplaces/status
+curl http://localhost:9000/ai/status
+```
+
 ## 🎯 Estratégia de Conversão
 
 ### 10 Passos de Impulso
@@ -112,7 +121,9 @@ curl http://localhost:9000/framework/steps
 9. **IRON_GUARANTEE** - Risco zero
 10. **PULSE_CLOSE** - Escassez e gatilho de impulso
 
-### 7 Pecados Capitais
+### Gatilhos emocionais (domínio atual)
+
+No código (`EmotionalSins`), quatro pilares geram cópias e prompts:
 
 - **LUXURIA**: Estética, prazer visual e sensorial
 - **INVEJA**: Status social e exclusividade
@@ -184,52 +195,42 @@ curl http://localhost:9000/framework/steps
 
 ## 🔧 Configuração de APIs
 
-### Variáveis de Ambiente Obrigatórias
+Copie `.env.example` para `.env` e preencha. Nomes das variáveis seguem o que `src/main.py` e o Docker Compose esperam.
 
-```bash
-# Core
-GEMINI_API_KEY=your_gemini_key
-DATABASE_URL=postgresql://user:pass@localhost:5432/nexus_global
-REDIS_URL=redis://localhost:6379/0
+### Obrigatório para gerar campanha com IA
 
-# Mercado Livre
-MELI_CLIENT_ID=your_meli_client_id
-MELI_CLIENT_SECRET=your_meli_client_secret
-MELI_ACCESS_TOKEN=your_meli_access_token
+- **`GEMINI_API_KEY`**: sem ela, a geração de campanha falha em runtime.
 
-# Amazon
-AMAZON_REFRESH_TOKEN=your_refresh_token
-AMAZON_LWA_APP_ID=your_lwa_app_id
-AMAZON_LWA_CLIENT_SECRET=your_lwa_secret
+### Core (local vs Docker)
 
-# Shopee
-SHOPEE_PARTNER_ID=your_partner_id
-SHOPEE_PARTNER_KEY=your_partner_key
-```
+- **`DATABASE_URL` / `REDIS_URL`**: em desenvolvimento local apontam para `localhost`. Com a API **dentro** do Docker, o Compose define `DATABASE_URL` e `REDIS_URL` para os serviços `db` e `redis` (não use `localhost` nesses casos dentro do container).
+- Opcional: **`GROQ_API_KEY`** — segundo provedor de IA no `AdGeneratorService`.
 
-## 📈 Métricas e Monitoramento
+### Marketplaces (ativam adaptadores quando preenchidos)
 
-### KPIs Rastreados
+- **Mercado Livre**: `MELI_CLIENT_ID`, `MELI_CLIENT_SECRET`, `MELI_ACCESS_TOKEN`
+- **Amazon**: `AMAZON_REFRESH_TOKEN`, `AMAZON_LWA_APP_ID`, `AMAZON_LWA_CLIENT_SECRET`; para SP-API com STS, também `AMAZON_AWS_ACCESS_KEY`, `AMAZON_AWS_SECRET_KEY`, `AMAZON_ROLE_ARN`
+- **Shopee**: `SHOPEE_PARTNER_ID`, `SHOPEE_PARTNER_KEY`
 
-- **Views**: Visualizações dos anúncios
-- **Clicks**: Cliques nos produtos
-- **Conversions**: Vendas realizadas
-- **Revenue**: Faturamento total
-- **CTR**: Taxa de cliques
-- **Conversion Rate**: Taxa de conversão
+### Docker Compose (opcional)
 
-### Dashboard
+- **`API_HOST_PORT`**, **`REDIS_HOST_PORT`**, **`NEXUS_BANNER_WEB_URL`**, **`NEXUS_BANNER_API_URL`**: veja comentários em `.env.example`.
 
-Acesse `http://localhost:8000/docs` para Swagger UI com todos os endpoints.
+Persistência (SQLAlchemy + Alembic) existe no repositório; o fluxo principal da API ainda não grava campanhas automaticamente nesse banco em todos os caminhos.
 
-## 🔄 Fluxo de Trabalho
+## 📈 Métricas e documentação da API
 
-1. **Input**: URL do produto + custo
-2. **IA**: Gera copies e prompts de imagem
-3. **Cálculo**: Define preços por marketplace
-4. **Publicação**: Posta automaticamente
-5. **Monitoramento**: Rastreia métricas
-6. **Otimização**: Ajusta estratégias baseadas em performance
+KPIs agregados (views, cliques, conversões, receita, CTR etc.) estão na **visão de produto**; **ainda não há endpoints ou dashboard** no repositório para esse monitoramento.
+
+Para explorar a API em desenvolvimento, use o Swagger na mesma porta publicada da API, por exemplo **http://localhost:9000/docs** (ou a porta definida em `API_HOST_PORT`).
+
+## 🔄 Fluxo de trabalho
+
+1. **Input**: URL do produto + custo (`POST /campaign/generate`)
+2. **IA**: Gera cópias e prompts de imagem
+3. **Cálculo**: Preços em USD / BRL / EUR (câmbio com cache em Redis quando `REDIS_URL` está acessível)
+4. **Publicação**: `POST /campaign/publish` com adaptadores configurados
+5. **Monitoramento / otimização**: planejados na estratégia de produto; **não implementados** neste repositório
 
 ## 🛠️ Desenvolvimento
 

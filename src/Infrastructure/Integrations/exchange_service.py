@@ -1,10 +1,13 @@
+import os
+
 import redis
 import requests
-import json
+
 
 class ExchangeRateService:
-    def __init__(self, redis_url: str = "redis://localhost:6379/0"):
-        self.cache = redis.from_url(redis_url)
+    def __init__(self, redis_url: str | None = None):
+        url = redis_url or os.getenv("REDIS_URL", "redis://localhost:6379/0")
+        self.cache = redis.from_url(url)
 
     def get_rate(self, base: str = "USD", target: str = "BRL") -> float:
         cache_key = f"rate_{base}_{target}"

@@ -39,6 +39,7 @@ services:
       - DATABASE_URL=postgresql://${DB_USER:-nexus_admin}:${DB_PASSWORD:-nexus_pass}@db:5432/${DB_NAME:-nexus_global}
       - REDIS_URL=redis://redis:6379/0
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
       - MELI_CLIENT_ID=${MELI_CLIENT_ID}
       - MELI_CLIENT_SECRET=${MELI_CLIENT_SECRET}
       - MELI_ACCESS_TOKEN=${MELI_ACCESS_TOKEN}

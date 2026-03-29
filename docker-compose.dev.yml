@@ -38,6 +38,8 @@ services:
       - LOG_LEVEL=debug
       - DATABASE_URL=postgresql://nexus_admin:nexus_pass@db:5432/nexus_global
       - REDIS_URL=redis://redis:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
     ports:
       - "9001:8001"
     depends_on:
