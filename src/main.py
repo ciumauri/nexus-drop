@@ -27,8 +27,8 @@ class ProductRequest(BaseModel):
 
 class CampaignResponse(BaseModel):
     product: Dict[str, Any]
-    copies: Dict[str, str]
-    image_prompts: Dict[str, str]
+    copies: Dict[str, Any]  # Mudado para Any para aceitar objetos
+    image_prompts: Dict[str, Any]  # Mudado para Any
     strategy: Dict[str, Any]
 
 class PublishRequest(BaseModel):
@@ -172,6 +172,52 @@ def marketplaces_status():
 def ai_status():
     """Verifica status das APIs de IA"""
     return orchestrator.ad_generator.get_ai_status()
+
+@app.get("/exchange/rates")
+def get_exchange_rates():
+    """Retorna taxas de câmbio atuais"""
+    try:
+        rates = orchestrator.exchange_service.get_all_rates()
+        return {
+            "status": "success",
+            "rates": rates,
+            "timestamp": orchestrator.exchange_service.get_last_update()
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "message": str(e),
+            "rates": {}
+        }
+
+@app.post("/exchange/seed")
+def seed_exchange_rates():
+    """Popula taxas de câmbio para teste"""
+    try:
+        # Taxas de exemplo (valores aproximados)
+        sample_rates = {
+            ("USD", "BRL"): 5.45,
+            ("USD", "EUR"): 0.92,
+            ("USD", "ARS"): 890.50,
+            ("USD", "MXN"): 17.15,
+            ("USD", "COP"): 3920.0
+        }
+        
+        seeded = []
+        for base, target in sample_rates:
+            orchestrator.exchange_service.set_rate(base, target, sample_rates[(base, target)])
+            seeded.append(f"{base}/{target}")
+        
+        return {
+            "status": "success",
+            "seeded_rates": seeded,
+            "message": "Taxas de câmbio populadas com sucesso"
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "message": str(e)
+        }
 
 @app.get("/framework/steps")
 def get_framework_steps():
