@@ -1,0 +1,157 @@
+from sqlalchemy.orm import Session
+from typing import List, Optional, Dict, Any
+from .models import Product, Campaign, Publication, ExchangeRate
+from datetime import datetime, timedelta
+
+class ProductRepository:
+    def __init__(self, db: Session):
+        self.db = db
+    
+    def create(self, product_data: Dict[str, Any]) -> Product:
+        product = Product(**product_data)
+        self.db.add(product)
+        self.db.commit()
+        self.db.refresh(product)
+        return product
+    
+    def get_by_id(self, product_id: int) -> Optional[Product]:
+        return self.db.query(Product).filter(Product.id == product_id).first()
+    
+    def get_by_name(self, name: str) -> Optional[Product]:
+        return self.db.query(Product).filter(Product.name == name).first()
+    
+    def list_all(self, skip: int = 0, limit: int = 100) -> List[Product]:
+        return self.db.query(Product).offset(skip).limit(limit).all()
+    
+    def update(self, product_id: int, update_data: Dict[str, Any]) -> Optional[Product]:
+        product = self.get_by_id(product_id)
+        if product:
+            for key, value in update_data.items():
+                setattr(product, key, value)
+            self.db.commit()
+            self.db.refresh(product)
+        return product
+    
+    def delete(self, product_id: int) -> bool:
+        product = self.get_by_id(product_id)
+        if product:
+            self.db.delete(product)
+            self.db.commit()
+            return True
+        return False
+
+class CampaignRepository:
+    def __init__(self, db: Session):
+        self.db = db
+    
+    def create(self, campaign_data: Dict[str, Any]) -> Campaign:
+        campaign = Campaign(**campaign_data)
+        self.db.add(campaign)
+        self.db.commit()
+        self.db.refresh(campaign)
+        return campaign
+    
+    def get_by_id(self, campaign_id: int) -> Optional[Campaign]:
+        return self.db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    
+    def get_by_product_id(self, product_id: int) -> List[Campaign]:
+        return self.db.query(Campaign).filter(Campaign.product_id == product_id).all()
+    
+    def update_status(self, campaign_id: int, status: str) -> Optional[Campaign]:
+        campaign = self.get_by_id(campaign_id)
+        if campaign:
+            campaign.status = status
+            self.db.commit()
+            self.db.refresh(campaign)
+        return campaign
+    
+    def list_ready_for_publishing(self) -> List[Campaign]:
+        return self.db.query(Campaign).filter(
+            Campaign.status == "ready"
+        ).all()
+
+class PublicationRepository:
+    def __init__(self, db: Session):
+        self.db = db
+    
+    def create(self, publication_data: Dict[str, Any]) -> Publication:
+        publication = Publication(**publication_data)
+        self.db.add(publication)
+        self.db.commit()
+        self.db.refresh(publication)
+        return publication
+    
+    def get_by_campaign_id(self, campaign_id: int) -> List[Publication]:
+        return self.db.query(Publication).filter(
+            Publication.campaign_id == campaign_id
+        ).all()
+    
+    def update_metrics(self, publication_id: int, metrics: Dict[str, Any]) -> Optional[Publication]:
+        publication = self.db.query(Publication).filter(
+            Publication.id == publication_id
+        ).first()
+        
+        if publication:
+            for key, value in metrics.items():
+                if hasattr(publication, key):
+                    setattr(publication, key, value)
+            self.db.commit()
+            self.db.refresh(publication)
+        return publication
+    
+    def get_successful_publications(self, days: int = 30) -> List[Publication]:
+        cutoff_date = datetime.now() - timedelta(days=days)
+        return self.db.query(Publication).filter(
+            Publication.success == True,
+            Publication.published_at >= cutoff_date
+        ).all()
+
+class ExchangeRateRepository:
+    def __init__(self, db: Session):
+        self.db = db
+    
+    def create_or_update(self, base: str, target: str, rate: float) -> ExchangeRate:
+        # Check if existing rate exists
+        existing = self.db.query(ExchangeRate).filter(
+            ExchangeRate.base_currency == base,
+            ExchangeRate.target_currency == target,
+            ExchangeRate.valid_until > datetime.now()
+        ).first()
+        
+        if existing:
+            existing.rate = rate
+            existing.valid_until = datetime.now() + timedelta(hours=1)
+            self.db.commit()
+            self.db.refresh(existing)
+            return existing
+        
+        # Create new rate
+        exchange_rate = ExchangeRate(
+            base_currency=base,
+            target_currency=target,
+            rate=rate,
+            valid_until=datetime.now() + timedelta(hours=1)
+        )
+        self.db.add(exchange_rate)
+        self.db.commit()
+        self.db.refresh(exchange_rate)
+        return exchange_rate
+    
+    def get_latest_rate(self, base: str, target: str) -> Optional[float]:
+        rate = self.db.query(ExchangeRate).filter(
+            ExchangeRate.base_currency == base,
+            ExchangeRate.target_currency == target,
+            ExchangeRate.valid_until > datetime.now()
+        ).first()
+        
+        return rate.rate if rate else None
+    
+    def get_all_latest(self) -> Dict[str, float]:
+        rates = self.db.query(ExchangeRate).filter(
+            ExchangeRate.valid_until > datetime.now()
+        ).all()
+        
+        return {
+            f"{rate.base_currency}_{rate.target_currency}": rate.rate
+            for rate in rates
+        }

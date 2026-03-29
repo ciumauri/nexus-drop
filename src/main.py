@@ -1,0 +1,182 @@
+from fastapi import FastAPI, HTTPException, BackgroundTasks
+from pydantic import BaseModel, Field
+from typing import Dict, Any, List, Optional
+import os
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+
+from src.Application.Services.nexus_orchestrator import NexusOrchestrator
+from src.Application.UseCases.publish_campaign_usecase import PublishCampaignUseCase, CampaignData, PublishResult
+from src.Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter
+from src.Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter
+from src.Infrastructure.Marketplaces.shopee_adapter import ShopeeAdapter
+
+app = FastAPI(
+    title="Nexus Drop Global API",
+    description="Sistema de Arbitragem Global e Dropshipping por Impulso",
+    version="1.0.0"
+)
+
+class ProductRequest(BaseModel):
+    name: str = Field(..., description="Nome do produto")
+    cost_usd: float = Field(..., gt=0, description="Custo em USD")
+    aliexpress_url: str = Field(..., description="URL do AliExpress")
+    target_markets: List[str] = Field(default=["MELI"], description="Markplaces alvo")
+
+class CampaignResponse(BaseModel):
+    product: Dict[str, Any]
+    copies: Dict[str, str]
+    image_prompts: Dict[str, str]
+    strategy: Dict[str, Any]
+
+class PublishRequest(BaseModel):
+    campaign_data: CampaignData
+    auto_publish: bool = Field(default=False, description="Publicar automaticamente nos marketplaces")
+    target_markets: List[str] = Field(default=["MELI"], description="Markplaces para publicação")
+
+class PublishResponse(BaseModel):
+    results: List[PublishResult]
+    total_published: int
+    success_rate: float
+
+# Inicialização dos serviços
+orchestrator = NexusOrchestrator(
+    gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui")
+)
+
+# Inicialização dos adaptadores (se as chaves estiverem configuradas)
+meli_adapter = None
+amazon_adapter = None
+shopee_adapter = None
+
+if os.getenv("MELI_ACCESS_TOKEN"):
+    meli_adapter = MercadoLivreAdapter(
+        client_id=os.getenv("MELI_CLIENT_ID", ""),
+        client_secret=os.getenv("MELI_CLIENT_SECRET", ""),
+        access_token=os.getenv("MELI_ACCESS_TOKEN", "")
+    )
+
+if all([
+    os.getenv("AMAZON_REFRESH_TOKEN"),
+    os.getenv("AMAZON_LWA_APP_ID"),
+    os.getenv("AMAZON_LWA_CLIENT_SECRET")
+]):
+    amazon_adapter = AmazonAdapter(
+        refresh_token=os.getenv("AMAZON_REFRESH_TOKEN"),
+        lwa_app_id=os.getenv("AMAZON_LWA_APP_ID"),
+        lwa_client_secret=os.getenv("AMAZON_LWA_CLIENT_SECRET"),
+        aws_access_key=os.getenv("AMAZON_AWS_ACCESS_KEY"),
+        aws_secret_key=os.getenv("AMAZON_AWS_SECRET_KEY"),
+        role_arn=os.getenv("AMAZON_ROLE_ARN"),
+        marketplace_ids=["ATVPDKIKX0DER"]  # USA
+    )
+
+if os.getenv("SHOPEE_PARTNER_ID"):
+    shopee_adapter = ShopeeAdapter(
+        partner_id=os.getenv("SHOPEE_PARTNER_ID"),
+        partner_key=os.getenv("SHOPEE_PARTNER_KEY")
+    )
+
+publish_usecase = PublishCampaignUseCase(
+    meli_adapter=meli_adapter,
+    amazon_adapter=amazon_adapter,
+    shopee_adapter=shopee_adapter
+)
+
+@app.get("/")
+def read_root():
+    return {
+        "status": "Nexus Drop Online", 
+        "engine": "ImpulseCore v1",
+        "marketplaces": {
+            "meli": meli_adapter is not None,
+            "amazon": amazon_adapter is not None,
+            "shopee": shopee_adapter is not None
+        }
+    }
+
+@app.post("/campaign/generate", response_model=CampaignResponse)
+def generate_campaign(request: ProductRequest):
+    """Gera campanha completa para dropshipping global"""
+    try:
+        campaign = orchestrator.generate_campaign(request.dict())
+        return campaign
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/campaign/publish", response_model=PublishResponse)
+def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks):
+    """Publica campanha nos marketplaces configurados"""
+    try:
+        if request.auto_publish:
+            # Publicação assíncrona
+            background_tasks.add_task(
+                publish_usecase.execute, 
+                request.campaign_data
+            )
+            return PublishResponse(
+                results=[],
+                total_published=0,
+                success_rate=0.0
+            )
+        else:
+            # Publicação síncrona
+            results = publish_usecase.execute(request.campaign_data)
+            
+            success_count = sum(1 for r in results if r.success)
+            success_rate = success_count / len(results) if results else 0.0
+            
+            return PublishResponse(
+                results=results,
+                total_published=len(results),
+                success_rate=success_rate
+            )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/health")
+def health_check():
+    """Health check do sistema"""
+    return {
+        "status": "healthy",
+        "services": {
+            "api": "operational",
+            "gemini": "configured" if os.getenv("GEMINI_API_KEY") else "missing",
+            "redis": "configured" if os.getenv("REDIS_URL") else "missing",
+            "database": "configured" if os.getenv("DATABASE_URL") else "missing"
+        }
+    }
+
+@app.get("/marketplaces/status")
+def marketplaces_status():
+    """Verifica status dos marketplaces configurados"""
+    return {
+        "mercadolivre": {
+            "configured": meli_adapter is not None,
+            "status": "ready" if meli_adapter else "not_configured"
+        },
+        "amazon": {
+            "configured": amazon_adapter is not None,
+            "status": "ready" if amazon_adapter else "not_configured"
+        },
+        "shopee": {
+            "configured": shopee_adapter is not None,
+            "status": "ready" if shopee_adapter else "not_configured"
+        }
+    }
+
+@app.get("/framework/steps")
+def get_framework_steps():
+    """Retorna os passos do framework de marketing"""
+    from src.Domain.Marketing.frameworks import ImpulseFramework, EmotionalSins
+    
+    return {
+        "impulse_steps": ImpulseFramework.STEPS,
+        "emotional_sins": EmotionalSins.GATILHOS
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

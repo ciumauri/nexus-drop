@@ -1,0 +1,53 @@
+version: "3.8"
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: nexus_db
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER:-nexus_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-nexus_pass}
+      POSTGRES_DB: ${DB_NAME:-nexus_global}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: nexus_cache
+    restart: always
+    ports:
+      - "6379:6379"
+
+  api:
+    build: .
+    container_name: nexus_api
+    restart: always
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://${DB_USER:-nexus_admin}:${DB_PASSWORD:-nexus_pass}@db:5432/${DB_NAME:-nexus_global}
+      - REDIS_URL=redis://redis:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - MELI_CLIENT_ID=${MELI_CLIENT_ID}
+      - MELI_CLIENT_SECRET=${MELI_CLIENT_SECRET}
+      - MELI_ACCESS_TOKEN=${MELI_ACCESS_TOKEN}
+      - AMAZON_REFRESH_TOKEN=${AMAZON_REFRESH_TOKEN}
+      - AMAZON_LWA_APP_ID=${AMAZON_LWA_APP_ID}
+      - AMAZON_LWA_CLIENT_SECRET=${AMAZON_LWA_CLIENT_SECRET}
+      - AMAZON_AWS_ACCESS_KEY=${AMAZON_AWS_ACCESS_KEY}
+      - AMAZON_AWS_SECRET_KEY=${AMAZON_AWS_SECRET_KEY}
+      - AMAZON_ROLE_ARN=${AMAZON_ROLE_ARN}
+      - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
+      - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
+    depends_on:
+      - db
+      - redis
+
+volumes:
+  postgres_data:

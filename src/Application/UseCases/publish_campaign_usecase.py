@@ -1,0 +1,201 @@
+from typing import Dict, Any, List
+from dataclasses import dataclass
+import time
+
+from ...Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter, MeliProduct
+from ...Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter, AmazonProduct
+from ...Infrastructure.Marketplaces.shopee_adapter import ShopeeAdapter, ShopeeProduct
+
+@dataclass
+class CampaignData:
+    product_name: str
+    product_description: str
+    prices: Dict[str, float]  # USD, BRL, EUR
+    images: List[str]
+    copies: Dict[str, Dict[str, str]]  # Copies por gatilho/passo
+    target_markets: List[str]  # ["MELI", "AMAZON_USA", "SHOPEE"]
+
+@dataclass
+class PublishResult:
+    marketplace: str
+    success: bool
+    product_id: str
+    url: str
+    error: str = None
+
+class PublishCampaignUseCase:
+    """Caso de uso para publicar campanha em múltiplos marketplaces"""
+    
+    def __init__(self, 
+                 meli_adapter: MercadoLivreAdapter = None,
+                 amazon_adapter: AmazonAdapter = None,
+                 shopee_adapter: ShopeeAdapter = None):
+        
+        self.meli_adapter = meli_adapter
+        self.amazon_adapter = amazon_adapter
+        self.shopee_adapter = shopee_adapter
+    
+    def execute(self, campaign: CampaignData) -> List[PublishResult]:
+        """Publica campanha nos marketplaces configurados"""
+        results = []
+        
+        # Publicar no Mercado Livre Brasil
+        if "MELI" in campaign.target_markets and self.meli_adapter:
+            try:
+                meli_result = self._publish_to_meli(campaign)
+                results.append(meli_result)
+            except Exception as e:
+                results.append(PublishResult(
+                    marketplace="MELI",
+                    success=False,
+                    product_id="",
+                    url="",
+                    error=str(e)
+                ))
+        
+        # Publicar na Amazon EUA
+        if "AMAZON_USA" in campaign.target_markets and self.amazon_adapter:
+            try:
+                amazon_result = self._publish_to_amazon_usa(campaign)
+                results.append(amazon_result)
+            except Exception as e:
+                results.append(PublishResult(
+                    marketplace="AMAZON_USA",
+                    success=False,
+                    product_id="",
+                    url="",
+                    error=str(e)
+                ))
+        
+        # Publicar na Shopee Brasil
+        if "SHOPEE" in campaign.target_markets and self.shopee_adapter:
+            try:
+                shopee_result = self._publish_to_shopee(campaign)
+                results.append(shopee_result)
+            except Exception as e:
+                results.append(PublishResult(
+                    marketplace="SHOPEE",
+                    success=False,
+                    product_id="",
+                    url="",
+                    error=str(e)
+                ))
+        
+        return results
+    
+    def _publish_to_meli(self, campaign: CampaignData) -> PublishResult:
+        """Publica no Mercado Livre Brasil"""
+        
+        # Selecionar melhor copy (prioridade: INVEJA + PASSO_6)
+        best_copy = self._select_best_copy(campaign.copies, "INVEJA", 6)
+        
+        meli_product = MeliProduct(
+            title=best_copy["headline_mobile"] + " - " + campaign.product_name,
+            price=campaign.prices["BRL"],
+            currency_id="BRL",
+            available_quantity=50,
+            buying_mode="buy_it_now",
+            listing_type_id="gold_special",
+            condition="new",
+            description=f"{best_copy['body_text']}\n\n{campaign.product_description}",
+            pictures=[{"source": img} for img in campaign.images[:5]]
+        )
+        
+        result = self.meli_adapter.publish_product(meli_product)
+        
+        return PublishResult(
+            marketplace="MELI",
+            success=True,
+            product_id=result.get("id", ""),
+            url=f"https://produto.mercadolivre.com.br/{result.get('id', '')}",
+            error=None
+        )
+    
+    def _publish_to_amazon_usa(self, campaign: CampaignData) -> PublishResult:
+        """Publica na Amazon USA"""
+        
+        best_copy = self._select_best_copy(campaign.copies, "SOBERBA", 6)
+        
+        amazon_product = AmazonProduct(
+            sku=f"NEXUS-{int(time.time())}",
+            product_id="",  # UPC ou EAN
+            product_id_type="UPC",
+            condition_type="New",
+            price=str(campaign.prices["USD"]),
+            quantity=100,
+            description=f"{best_copy['body_text']}\n\n{campaign.product_description}",
+            title=best_copy["headline_mobile"] + " - " + campaign.product_name,
+            bullet_points=[
+                "Premium Quality Materials",
+                "Exclusive Nexus Drop Design",
+                "Fast Shipping Worldwide",
+                "30-Day Money Back Guarantee"
+            ],
+            standard_product_id={"Type": "UPC", "Value": ""},
+            main_image_url=campaign.images[0] if campaign.images else ""
+        )
+        
+        # Amazon usa feed system, então retorna resultado do feed
+        feed_result = self.amazon_adapter.submit_feed([amazon_product])
+        
+        return PublishResult(
+            marketplace="AMAZON_USA",
+            success=True,
+            product_id=amazon_product.sku,
+            url=f"https://amazon.com/dp/{amazon_product.sku}",
+            error=None
+        )
+    
+    def _publish_to_shopee(self, campaign: CampaignData) -> PublishResult:
+        """Publica na Shopee Brasil"""
+        
+        best_copy = self._select_best_copy(campaign.copies, "LUXURIA", 3)
+        
+        shopee_product = ShopeeProduct(
+            item_name=best_copy["headline_mobile"] + " - " + campaign.product_name,
+            description=f"{best_copy['body_text']}\n\n{campaign.product_description}",
+            original_price=campaign.prices["BRL"] * 1.2,  # Preço original inflado
+            current_price=campaign.prices["BRL"],
+            stock=100,
+            item_status="NORMAL",
+            category_id=100030,  # Categoria padrão (ajustar dinamicamente)
+            images=campaign.images[:9],
+            logistics={
+                "logistic": [
+                    {
+                        "logistic_id": 1,  # Shopee Express
+                        "fee": 0,
+                        "size_id": 1
+                    }
+                ]
+            }
+        )
+        
+        result = self.shopee_adapter.add_item(shopee_product, "access_token_placeholder")
+        
+        return PublishResult(
+            marketplace="SHOPEE",
+            success=True,
+            product_id=result.get("item", {}).get("item_id", ""),
+            url=f"https://shopee.com.br/product/{result.get('shop_id', '')}/{result.get('item_id', '')}",
+            error=None
+        )
+    
+    def _select_best_copy(self, copies: Dict[str, Dict[str, str]], sin: str, step: int) -> Dict[str, str]:
+        """Seleciona a melhor copy baseada no gatilho e passo"""
+        key = f"{sin}_{step}"
+        
+        if key in copies:
+            return copies[key]
+        
+        # Fallback: primeira copy disponível
+        for copy_key, copy_value in copies.items():
+            if sin in copy_key:
+                return copy_value
+        
+        # Fallback final: primeira copy
+        return list(copies.values())[0] if copies else {
+            "headline_mobile": "Premium Product",
+            "body_text": "High quality product",
+            "cta_text": "Buy Now"
+        }

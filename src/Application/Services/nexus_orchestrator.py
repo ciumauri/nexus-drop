@@ -1,0 +1,70 @@
+from typing import Dict, List, Any
+from ..Infrastructure.Integrations.exchange_service import ExchangeRateService
+from ..Infrastructure.AI.ad_generator import AdGeneratorService
+from ..Infrastructure.AI.visual_factory import VisualFactory
+from ..Domain.Product.entities import GlobalProduct
+from ..Domain.Marketing.frameworks import ImpulseFramework, EmotionalSins
+
+class NexusOrchestrator:
+    """Orquestrador principal do Nexus Drop"""
+    
+    def __init__(self, gemini_api_key: str):
+        self.exchange_service = ExchangeRateService()
+        self.ad_generator = AdGeneratorService(gemini_api_key)
+        self.visual_factory = VisualFactory()
+    
+    def generate_campaign(self, product_data: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Gera campanha completa para um produto
+        product_data: {
+            "name": str,
+            "cost_usd": float,
+            "aliexpress_url": str
+        }
+        """
+        # 1. Criar produto global
+        product = GlobalProduct(
+            id="temp_id",
+            name=product_data["name"],
+            cost_usd=product_data["cost_usd"]
+        )
+        
+        # 2. Calcular preços
+        usd_rate = 1.0
+        brl_rate = self.exchange_service.get_rate("USD", "BRL")
+        eur_rate = self.exchange_service.get_rate("USD", "EUR")
+        
+        prices = {
+            "USD": product.calculate_price(usd_rate, 0.08, 0.15, 0.40),  # Amazon EUA
+            "BRL": product.calculate_price(brl_rate, 0.12, 0.20, 0.40),  # Mercado Livre
+            "EUR": product.calculate_price(eur_rate, 0.10, 0.16, 0.40)   # Amazon EU
+        }
+        
+        # 3. Gerar copies para diferentes gatilhos
+        copies = {}
+        for sin in EmotionalSins.GATILHOS.keys():
+            for step in [1, 3, 6, 10]:  # Passos principais
+                copy = self.ad_generator.generate_copy(
+                    product.name, step, sin, "LATAM"
+                )
+                copies[f"{sin}_{step}"] = copy
+        
+        # 4. Gerar prompts de imagem
+        image_prompts = {}
+        for sin in EmotionalSins.GATILHOS.keys():
+            image_prompts[sin] = self.visual_factory.generate_prompt(product.name, sin)
+        
+        return {
+            "product": {
+                "name": product.name,
+                "cost_usd": product.cost_usd,
+                "prices": prices
+            },
+            "copies": copies,
+            "image_prompts": image_prompts,
+            "strategy": {
+                "framework": "ImpulseFramework",
+                "target_mobile": True,
+                "emotional_triggers": list(EmotionalSins.GATILHOS.keys())
+            }
+        }
