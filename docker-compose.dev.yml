@@ -15,7 +15,7 @@ services:
       - DEBUG=true
       - LOG_LEVEL=debug
     ports:
-      - "8000:8000"
+      - "9000:8000"
     depends_on:
       - db
       - redis
@@ -37,7 +37,7 @@ services:
       - DATABASE_URL=postgresql://nexus_admin:nexus_pass@db:5432/nexus_global
       - REDIS_URL=redis://redis:6379/0
     ports:
-      - "8001:8001"
+      - "9001:8001"
     depends_on:
       - db
       - redis
@@ -69,7 +69,7 @@ services:
     image: adminer:latest
     container_name: nexus-adminer
     ports:
-      - "8080:8080"
+      - "9080:8080"
     environment:
       - ADMINER_DEFAULT_SERVER=db
     depends_on:
@@ -81,7 +81,7 @@ services:
     image: rediscommander/redis-commander:latest
     container_name: nexus-redis-commander
     ports:
-      - "8081:8081"
+      - "9081:8081"
     environment:
       - REDIS_HOSTS=local:redis:6379
     depends_on:

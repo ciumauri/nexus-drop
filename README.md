@@ -55,7 +55,7 @@ make prod-nginx
 
 ```bash
 # Health check
-curl http://localhost:8001/health
+curl http://localhost:9000/health
 
 # Ver logs
 make logs
@@ -66,18 +66,18 @@ make status
 
 **Serviços disponíveis:**
 
-- **API**: http://localhost:8001
-- **Web**: http://localhost:3001
-- **Documentação**: http://localhost:8001/docs
-- **Adminer (DB)**: http://localhost:8080
-- **Redis Commander**: http://localhost:8081
+- **API Principal**: http://localhost:9000
+- **API Dev**: http://localhost:9001
+- **Documentação**: http://localhost:9000/docs
+- **Adminer (DB)**: http://localhost:9080
+- **Redis Commander**: http://localhost:9081
 
 ## 📊 Endpoints da API
 
 ### Gerar Campanha
 
 ```bash
-curl -X POST http://localhost:8001/campaign/generate \
+curl -X POST http://localhost:9000/campaign/generate \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Smartwatch Premium",
@@ -91,7 +91,7 @@ curl -X POST http://localhost:8001/campaign/generate \
 
 ```bash
 # Ver passos e gatilhos
-curl http://localhost:8001/framework/steps
+curl http://localhost:9000/framework/steps
 ```
 
 ## 🎯 Estratégia de Conversão

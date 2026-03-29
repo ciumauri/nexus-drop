@@ -29,13 +29,13 @@ dev:
 	./scripts/dev.sh
 	@echo ""
 	@echo "✅ Serviços iniciados em modo desenvolvimento"
-	@echo "Web: http://localhost:3001"
-	@echo "API: http://localhost:8001"
+	@echo "API Principal: http://localhost:9000"
+	@echo "API Dev: http://localhost:9001"
 	@echo ""
-	@echo "📊 Documentação: http://localhost:8001/docs"
-	@echo "🔍 Health Check: http://localhost:8001/health"
-	@echo "🛠️  Adminer (DB): http://localhost:8080"
-	@echo "🔴 Redis Commander: http://localhost:8081"
+	@echo "📊 Documentação: http://localhost:9000/docs"
+	@echo "🔍 Health Check: http://localhost:9000/health"
+	@echo "🛠️  Adminer (DB): http://localhost:9080"
+	@echo "🔴 Redis Commander: http://localhost:9081"
 
 dev-tools:
 	@echo "🛠️  Starting development with tools..."
