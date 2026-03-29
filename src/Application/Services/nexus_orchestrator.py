@@ -8,9 +8,12 @@ from ..Domain.Marketing.frameworks import ImpulseFramework, EmotionalSins
 class NexusOrchestrator:
     """Orquestrador principal do Nexus Drop"""
     
-    def __init__(self, gemini_api_key: str):
+    def __init__(self, gemini_api_key: str, groq_api_key: str = None):
         self.exchange_service = ExchangeRateService()
-        self.ad_generator = AdGeneratorService(gemini_api_key)
+        self.ad_generator = AdGeneratorService(
+            gemini_api_key=gemini_api_key,
+            groq_api_key=groq_api_key
+        )
         self.visual_factory = VisualFactory()
     
     def generate_campaign(self, product_data: Dict[str, Any]) -> Dict[str, Any]:

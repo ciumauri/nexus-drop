@@ -43,7 +43,8 @@ class PublishResponse(BaseModel):
 
 # Inicialização dos serviços
 orchestrator = NexusOrchestrator(
-    gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui")
+    gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui"),
+    groq_api_key=os.getenv("GROQ_API_KEY")
 )
 
 # Inicialização dos adaptadores (se as chaves estiverem configuradas)
@@ -166,6 +167,11 @@ def marketplaces_status():
             "status": "ready" if shopee_adapter else "not_configured"
         }
     }
+
+@app.get("/ai/status")
+def ai_status():
+    """Verifica status das APIs de IA"""
+    return orchestrator.ad_generator.get_ai_status()
 
 @app.get("/framework/steps")
 def get_framework_steps():
