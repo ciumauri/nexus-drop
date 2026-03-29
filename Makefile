@@ -93,7 +93,7 @@ format:
 # Database
 migrate:
 	@echo "🗄️  Running database migrations..."
-	docker-compose exec api alembic upgrade head
+	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec api alembic upgrade head
 
 migrate-dev:
 	@echo "🗄️  Running development migrations..."
@@ -102,7 +102,7 @@ migrate-dev:
 migration:
 	@echo "🗄️  Creating new migration..."
 	@read -p "Migration description: " desc; \
-	docker-compose exec api alembic revision --autogenerate -m "$$desc"
+	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec api alembic revision --autogenerate -m "$$desc"
 
 # Utility
 logs:
@@ -116,15 +116,15 @@ logs-db:
 
 health:
 	@echo "🔍 Health check..."
-	@curl -f http://localhost:8000/health || echo "❌ API not responding"
+	@curl -f http://localhost:9000/health || echo "❌ API not responding"
 
 shell:
 	@echo "🐚 Accessing API shell..."
-	docker-compose exec api bash
+	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec api bash
 
 db-shell:
 	@echo "🐚 Accessing database shell..."
-	docker-compose exec db psql -U nexus_admin -d nexus_global
+	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec db psql -U nexus_admin -d nexus_global
 
 # Cleanup
 clean:
