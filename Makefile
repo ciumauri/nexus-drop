@@ -1,4 +1,4 @@
-.PHONY: help dev prod build clean test logs health
+.PHONY: help dev dev-down prod build clean test logs health
 
 # Default target
 help:
@@ -6,6 +6,7 @@ help:
 	@echo ""
 	@echo "Development Commands:"
 	@echo "  dev        - Start development environment"
+	@echo "  dev-down   - Stop development environment"
 	@echo "  dev-tools  - Start dev with tools (adminer, redis-commander)"
 	@echo "  test       - Run tests"
 	@echo "  lint       - Run code linting"
@@ -40,6 +41,10 @@ dev:
 dev-tools:
 	@echo "🛠️  Starting development with tools..."
 	docker-compose -f docker-compose.yml -f docker-compose.dev.yml --profile tools up
+
+dev-down:
+	@echo "🛑 Stopping development environment..."
+	docker-compose -f docker-compose.yml -f docker-compose.dev.yml down
 
 dev-worker:
 	@echo "⚙️  Starting development with worker..."

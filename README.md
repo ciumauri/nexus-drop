@@ -28,6 +28,9 @@ nano .env
 # Usar Makefile (recomendado)
 make dev
 
+# Parar ambiente de desenvolvimento
+make dev-down
+
 # Ou manualmente
 ./scripts/dev.sh
 
@@ -249,6 +252,7 @@ nexus-drop/
 ```bash
 # Desenvolvimento
 make dev              # Iniciar ambiente dev
+make dev-down          # Parar ambiente dev
 make dev-tools        # Com Adminer/Redis-Commander
 make test             # Rodar testes
 make lint             # Linting do código
