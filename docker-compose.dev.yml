@@ -10,12 +10,14 @@ services:
       - .:/app
       - /app/__pycache__
     command: >
-      sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
+      sh -c "printf '\n✅ Serviços iniciados em modo desenvolvimento\nWeb: %s\nAPI: %s\n\n' \"$$NEXUS_BANNER_WEB_URL\" \"$$NEXUS_BANNER_API_URL\" && alembic upgrade head && exec uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
     environment:
       - DEBUG=true
       - LOG_LEVEL=debug
+      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3001}
+      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
     ports:
-      - "9000:8000"
+      - "${API_HOST_PORT:-9000}:8000"
     depends_on:
       - db
       - redis

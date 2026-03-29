@@ -19,18 +19,23 @@ services:
     container_name: nexus_cache
     restart: always
     ports:
-      - "6379:6379"
+      - "${REDIS_HOST_PORT:-6380}:6379"
 
   api:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
     container_name: nexus_api
     restart: always
-    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    command: >
+      sh -c "printf '\n✅ Serviços iniciados em modo desenvolvimento\nWeb: %s\nAPI: %s\n\n' \"$$NEXUS_BANNER_WEB_URL\" \"$$NEXUS_BANNER_API_URL\" && exec uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - .:/app
     ports:
-      - "8000:8000"
+      - "${API_HOST_PORT:-9000}:8000"
     environment:
+      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3001}
+      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
       - DATABASE_URL=postgresql://${DB_USER:-nexus_admin}:${DB_PASSWORD:-nexus_pass}@db:5432/${DB_NAME:-nexus_global}
       - REDIS_URL=redis://redis:6379/0
       - GEMINI_API_KEY=${GEMINI_API_KEY}

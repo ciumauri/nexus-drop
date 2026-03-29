@@ -1,9 +1,9 @@
 from typing import Dict, List, Any
-from ..Infrastructure.Integrations.exchange_service import ExchangeRateService
-from ..Infrastructure.AI.ad_generator import AdGeneratorService
-from ..Infrastructure.AI.visual_factory import VisualFactory
-from ..Domain.Product.entities import GlobalProduct
-from ..Domain.Marketing.frameworks import ImpulseFramework, EmotionalSins
+from src.Infrastructure.Integrations.exchange_service import ExchangeRateService
+from src.Infrastructure.AI.ad_generator import AdGeneratorService
+from src.Infrastructure.AI.visual_factory import VisualFactory
+from src.Domain.Product.entities import GlobalProduct
+from src.Domain.Marketing.frameworks import ImpulseFramework, EmotionalSins
 
 class NexusOrchestrator:
     """Orquestrador principal do Nexus Drop"""

@@ -26,3 +26,6 @@ class VisualFactory:
         
         Crie uma imagem que desperte {sin.lower()} e desejo imediato no celular.
         
+        Estilo: Fotografia de luxo para mobile, 93% de visualização acontece no celular.
+        """
+        

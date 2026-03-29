@@ -1,4 +1,4 @@
-from amazon_sp_api import AmazonSPAPI
+# from python_amazon_sp_api import AmazonSPAPI  # Temporarily disabled
 from typing import Dict, Any, List
 from dataclasses import dataclass
 import json
