@@ -3,23 +3,20 @@
 import { LogOut, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { useSidebar } from "@/components/ui/sidebar";
 import {
   getSupabaseBrowser,
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { cn } from "@/lib/utils";
 
 export function UserButton() {
   const router = useRouter();
+  const { state } = useSidebar();
+  const isCollapsed = state === "collapsed";
   const configured = isSupabaseConfigured();
   const [user, setUser] = useState<SupabaseUser | null>(null);
 
@@ -54,33 +51,52 @@ export function UserButton() {
         : "Auth pendente";
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent">
-        <Avatar className="h-8 w-8 rounded-lg">
+    <div className="flex flex-col gap-2">
+      <div className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm">
+        <Avatar className="h-8 w-8 shrink-0 rounded-lg">
           <AvatarFallback className="rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
             <User className="h-4 w-4" />
           </AvatarFallback>
         </Avatar>
-        <div className="grid flex-1 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+        <div
+          className={cn(
+            "grid min-w-0 flex-1 text-left text-sm leading-tight",
+            isCollapsed && "hidden",
+          )}
+        >
           <span className="truncate font-medium">{label}</span>
           <span className="truncate text-xs text-muted-foreground">{sub}</span>
         </div>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56" align="start" side="bottom">
-        <DropdownMenuLabel>Conta</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {!user ? (
-          <DropdownMenuItem onSelect={() => router.push("/login")}>
-            Entrar / registo
-          </DropdownMenuItem>
-        ) : null}
-        {user ? (
-          <DropdownMenuItem onSelect={handleSignOut}>
-            <LogOut className="mr-2 size-4" />
-            Sair
-          </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </div>
+
+      {configured && user ? (
+        <Button
+          type="button"
+          variant="outline"
+          size={isCollapsed ? "icon" : "sm"}
+          className={cn(
+            "w-full border-sidebar-border bg-sidebar hover:bg-sidebar-accent",
+            isCollapsed && "shrink-0",
+          )}
+          onClick={handleSignOut}
+          title="Sair da conta"
+        >
+          <LogOut className="size-4" />
+          {!isCollapsed ? <span className="ml-2">Sair</span> : null}
+        </Button>
+      ) : null}
+
+      {configured && !user ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="w-full"
+          onClick={() => router.push("/login")}
+        >
+          Entrar / registo
+        </Button>
+      ) : null}
+    </div>
   );
 }
