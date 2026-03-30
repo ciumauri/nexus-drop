@@ -157,11 +157,6 @@ export function CampaignNewPage() {
         <p className="text-sm text-muted-foreground">
           URL do AliExpress, processamento na API FastAPI, abas por pecado capital.
         </p>
-        {latestQ.isError ? (
-          <p className="text-xs text-destructive mt-2">
-            Não foi possível carregar a última campanha do servidor.
-          </p>
-        ) : null}
         {loadedFromDatabase && campaignId !== undefined ? (
           <p className="text-xs text-muted-foreground mt-2 flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="font-normal">

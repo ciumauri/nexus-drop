@@ -54,8 +54,12 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, email)
-  values (new.id, new.email)
+  insert into public.profiles (id, email, biz_name)
+  values (
+    new.id,
+    new.email,
+    nullif(trim(coalesce(new.raw_user_meta_data->>'biz_name', '')), '')
+  )
   on conflict (id) do nothing;
   return new;
 end;

@@ -4,12 +4,20 @@ from sqlalchemy.ext.declarative import declarative_base
 import os
 
 def _normalize_database_url(url: str) -> str:
-    """Supabase pooler/direct exige SSL; psycopg2 aceita sslmode na query string."""
+    """SSL obrigatório no Supabase; pooler modo transação (6543) precisa de pgbouncer=true."""
     if not url:
         return url
-    if "supabase.co" in url and "sslmode=" not in url:
-        return f"{url}{'&' if '?' in url else '?'}sslmode=require"
-    return url
+    out = url
+    # https://supabase.com/docs/guides/database/connecting-to-postgres#connection-pooler
+    if (
+        "pooler.supabase.com" in out
+        and ":6543" in out
+        and "pgbouncer=" not in out.lower()
+    ):
+        out = f"{out}{'&' if '?' in out else '?'}pgbouncer=true"
+    if "supabase.co" in out and "sslmode=" not in out:
+        out = f"{out}{'&' if '?' in out else '?'}sslmode=require"
+    return out
 
 
 _raw_db_url = (os.getenv("DATABASE_URL") or "").strip()
