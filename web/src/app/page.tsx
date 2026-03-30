@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RedirectIfAuthenticated } from "@/components/auth/redirect-if-authenticated";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,6 +11,7 @@ import {
 
 export default function HomePage() {
   return (
+    <RedirectIfAuthenticated>
     <div className="min-h-screen flex flex-col items-center justify-center p-8 bg-gradient-to-b from-background to-muted/30">
       <Card className="max-w-lg w-full border-border/60 shadow-xl">
         <CardHeader className="text-center space-y-2">
@@ -38,5 +40,6 @@ export default function HomePage() {
         </CardContent>
       </Card>
     </div>
+    </RedirectIfAuthenticated>
   );
 }
