@@ -8,9 +8,11 @@ from src.Infrastructure.AI.copy_models import CopyGenDeps, MobileCopyOutput
 
 try:
     from pydantic_ai import Agent, RunContext
+    from pydantic_ai.settings import ModelSettings
 except ImportError:  # pragma: no cover
     Agent = None  # type: ignore[misc, assignment]
     RunContext = None  # type: ignore[misc, assignment]
+    ModelSettings = None  # type: ignore[misc, assignment]
 
 
 def _build_copy_agent(model: Any) -> Any:
@@ -105,6 +107,14 @@ class AdGeneratorService:
         if any(k in text for k in gula_kw):
             prioritized.append("GULA")
 
+        avareza_kw = (
+            "flash", "sale", "desconto", "promo", "liquid", "oferta", "clearance",
+            "limited time", "preço de erro", "mega sale", "black friday", "cupom",
+            "promoção", "off ", "% off", "deal",
+        )
+        if any(k in text for k in avareza_kw):
+            prioritized.append("AVAREZA")
+
         rest = [s for s in EmotionalSins.GATILHOS.keys() if s not in prioritized]
         return prioritized + rest
 
@@ -187,12 +197,21 @@ Gere uma única variante de copy otimizada para celular.
         user_prompt: str,
         product_name: str,
         sin: str,
+        temperatura_copy: Optional[float] = None,
     ) -> Dict[str, str]:
         if agent is None:
             return self._fallback_copy(product_name, sin)
         try:
             deps = CopyGenDeps(system_rules=system_rules)
-            result = agent.run_sync(user_prompt, deps=deps)
+            model_settings = None
+            if temperatura_copy is not None and ModelSettings is not None:
+                t = max(0.0, min(1.0, float(temperatura_copy)))
+                model_settings = ModelSettings(temperature=0.2 + 0.8 * t)
+            result = agent.run_sync(
+                user_prompt,
+                deps=deps,
+                model_settings=model_settings,
+            )
             return result.output.model_dump()
         except Exception as e:
             print(f"Erro Pydantic AI: {e}")
@@ -207,6 +226,7 @@ Gere uma única variante de copy otimizada para celular.
         ai_provider: str = None,
         aliexpress_url: str = "",
         primary_sins: Optional[List[str]] = None,
+        temperatura_copy: Optional[float] = None,
     ) -> Dict[str, str]:
         provider = ai_provider or self.preferred_ai
         pri = primary_sins if primary_sins is not None else self.infer_primary_sins(
@@ -225,6 +245,7 @@ Gere uma única variante de copy otimizada para celular.
                 user_prompt=up,
                 product_name=product_name,
                 sin=sin,
+                temperatura_copy=temperatura_copy,
             )
         if use_gem_first:
             rules = self._build_system_rules(sin, "psych")
@@ -235,6 +256,7 @@ Gere uma única variante de copy otimizada para celular.
                 user_prompt=up,
                 product_name=product_name,
                 sin=sin,
+                temperatura_copy=temperatura_copy,
             )
         if provider == "groq" and self._agent_google:
             rules = self._build_system_rules(sin, "psych")
@@ -245,6 +267,7 @@ Gere uma única variante de copy otimizada para celular.
                 user_prompt=up,
                 product_name=product_name,
                 sin=sin,
+                temperatura_copy=temperatura_copy,
             )
         if self._agent_groq:
             rules = self._build_system_rules(sin, "performance")
@@ -255,6 +278,7 @@ Gere uma única variante de copy otimizada para celular.
                 user_prompt=up,
                 product_name=product_name,
                 sin=sin,
+                temperatura_copy=temperatura_copy,
             )
         if self._agent_google:
             rules = self._build_system_rules(sin, "psych")
@@ -265,6 +289,7 @@ Gere uma única variante de copy otimizada para celular.
                 user_prompt=up,
                 product_name=product_name,
                 sin=sin,
+                temperatura_copy=temperatura_copy,
             )
         return self._fallback_copy(product_name, sin)
 
@@ -275,6 +300,7 @@ Gere uma única variante de copy otimizada para celular.
         sin: str,
         count: int = 3,
         ai_provider: str = None,
+        temperatura_copy: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         provider = ai_provider or self.preferred_ai
         pri = self.infer_primary_sins(product_name, "")
@@ -305,6 +331,7 @@ Variação {i + 1} de {count}: seja criativa e distinta das anteriores.
                 user_prompt=user_prompt,
                 product_name=product_name,
                 sin=sin,
+                temperatura_copy=temperatura_copy,
             )
             out = {**out, "variation": i + 1, "ai_provider": provider}
             variations.append(out)

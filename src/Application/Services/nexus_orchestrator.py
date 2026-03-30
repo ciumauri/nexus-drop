@@ -1,54 +1,65 @@
-from typing import Dict, List, Any
-from src.Infrastructure.Integrations.exchange_service import ExchangeRateService
+from typing import Any, Dict, List, Optional
+
+from src.Application.Services.selector import (
+    CognitiveArbitrageSelector,
+    merge_sin_order,
+)
+from src.Domain.Marketing.frameworks import EmotionalSins
+from src.Domain.Product.entities import GlobalProduct
 from src.Infrastructure.AI.ad_generator import AdGeneratorService
 from src.Infrastructure.AI.visual_factory import VisualFactory
-from src.Domain.Product.entities import GlobalProduct
-from src.Domain.Marketing.frameworks import ImpulseFramework, EmotionalSins
+from src.Infrastructure.Integrations.exchange_service import ExchangeRateService
+
 
 class NexusOrchestrator:
-    """Orquestrador principal do Nexus Drop"""
-    
+    """Orquestrador: seleção cognitiva → preços → cópias → imagens → persistência."""
+
     def __init__(self, gemini_api_key: str, groq_api_key: str = None):
         self.exchange_service = ExchangeRateService()
         self.ad_generator = AdGeneratorService(
             gemini_api_key=gemini_api_key,
-            groq_api_key=groq_api_key
+            groq_api_key=groq_api_key,
         )
+        self.selector = CognitiveArbitrageSelector(gemini_api_key=gemini_api_key)
         self.visual_factory = VisualFactory()
-    
+
     def generate_campaign(self, product_data: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Gera campanha completa para um produto
-        product_data: {
-            "name": str,
-            "cost_usd": float,
-            "aliexpress_url": str
-        }
+        product_data: name, cost_usd, aliexpress_url, opcional:
+          - aliexpress_description: texto original da página
+          - target_markets: lista de marketplaces
+          - persist: bool (default True) grava Product + Campaign com cognitive_selection
         """
-        # 1. Criar produto global
         product = GlobalProduct(
             id="temp_id",
             name=product_data["name"],
-            cost_usd=product_data["cost_usd"]
+            cost_usd=product_data["cost_usd"],
         )
-        
-        # 2. Calcular preços
+        url = (product_data.get("aliexpress_url") or "") or ""
+        description = (product_data.get("aliexpress_description") or "") or ""
+        persist = product_data.get("persist", True)
+
         usd_rate = 1.0
         brl_rate = self.exchange_service.get_rate("USD", "BRL")
         eur_rate = self.exchange_service.get_rate("USD", "EUR")
-        
-        prices = {
-            "USD": product.calculate_price(usd_rate, 0.08, 0.15, 0.40),  # Amazon EUA
-            "BRL": product.calculate_price(brl_rate, 0.12, 0.20, 0.40),  # Mercado Livre
-            "EUR": product.calculate_price(eur_rate, 0.10, 0.16, 0.40)   # Amazon EU
-        }
-        
-        # 3. Ordenar pecados por aderência ao produto (eficiência de foco na IA)
-        url = product_data.get("aliexpress_url", "") or ""
-        primary_sins = self.ad_generator.infer_primary_sins(product.name, url)
 
-        # 4. Gerar copies: 7 gatilhos × 4 passos principais = até 28 variações
-        copies = {}
+        prices = {
+            "USD": product.calculate_price(usd_rate, 0.08, 0.15, 0.40),
+            "BRL": product.calculate_price(brl_rate, 0.12, 0.20, 0.40),
+            "EUR": product.calculate_price(eur_rate, 0.10, 0.16, 0.40),
+        }
+
+        selection, used_llm = self.selector.select(
+            product_title=product.name,
+            description=description,
+            aliexpress_url=url,
+        )
+        heuristic_order = self.ad_generator.infer_primary_sins(
+            f"{product.name} {description}".strip(), url
+        )
+        primary_sins = merge_sin_order(selection.pecado_primario, heuristic_order)
+
+        copies: Dict[str, Any] = {}
         for sin in primary_sins:
             for step in [1, 3, 6, 10]:
                 copy = self.ad_generator.generate_copy(
@@ -58,26 +69,86 @@ class NexusOrchestrator:
                     "LATAM",
                     aliexpress_url=url,
                     primary_sins=primary_sins,
+                    temperatura_copy=selection.temperatura_copy,
                 )
                 copies[f"{sin}_{step}"] = copy
 
-        # 5. Prompts de imagem por gatilho (mesma ordem de prioridade)
-        image_prompts = {}
+        image_prompts: Dict[str, str] = {}
         for sin in primary_sins:
             image_prompts[sin] = self.visual_factory.generate_prompt(product.name, sin)
+
+        cognitive_payload = {
+            "pecado_primario": selection.pecado_primario,
+            "justificativa": selection.justificativa,
+            "temperatura_copy": selection.temperatura_copy,
+            "selector_model": self.selector.model_name,
+            "selector_llm": used_llm,
+        }
+
+        strategy: Dict[str, Any] = {
+            "framework": "ImpulseFramework",
+            "target_mobile": True,
+            "emotional_triggers": list(EmotionalSins.GATILHOS.keys()),
+            "primary_sins_ordered": primary_sins,
+            "cognitive_arbitrage": cognitive_payload,
+        }
+
+        campaign_id: Optional[int] = None
+        product_id: Optional[int] = None
+        if persist:
+            try:
+                from src.Infrastructure.Persistence.database import SessionLocal
+                from src.Infrastructure.Persistence.repositories import (
+                    CampaignRepository,
+                    ProductRepository,
+                )
+
+                db = SessionLocal()
+                try:
+                    pr = ProductRepository(db)
+                    prod_row = pr.create(
+                        {
+                            "name": product.name[:255],
+                            "cost_usd": product.cost_usd,
+                            "aliexpress_url": url or None,
+                            "prices": prices,
+                            "status": "active",
+                        }
+                    )
+                    product_id = prod_row.id
+                    cr = CampaignRepository(db)
+                    camp = cr.create(
+                        {
+                            "product_id": prod_row.id,
+                            "name": f"Campanha: {product.name}"[:255],
+                            "copies": copies,
+                            "image_prompts": image_prompts,
+                            "target_markets": product_data.get(
+                                "target_markets", ["MELI"]
+                            ),
+                            "strategy_config": strategy,
+                            "cognitive_selection": cognitive_payload,
+                            "status": "ready",
+                        }
+                    )
+                    campaign_id = camp.id
+                finally:
+                    db.close()
+            except Exception as e:
+                print(f"Persistência de campanha ignorada: {e}")
+
+        if campaign_id is not None:
+            strategy["cognitive_arbitrage"]["campaign_id"] = campaign_id
+        if product_id is not None:
+            strategy["cognitive_arbitrage"]["product_id"] = product_id
 
         return {
             "product": {
                 "name": product.name,
                 "cost_usd": product.cost_usd,
-                "prices": prices
+                "prices": prices,
             },
             "copies": copies,
             "image_prompts": image_prompts,
-            "strategy": {
-                "framework": "ImpulseFramework",
-                "target_mobile": True,
-                "emotional_triggers": list(EmotionalSins.GATILHOS.keys()),
-                "primary_sins_ordered": primary_sins,
-            }
+            "strategy": strategy,
         }

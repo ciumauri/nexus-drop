@@ -8,6 +8,7 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 - **Application**: Casos de uso e orquestração de IA
 - **Infrastructure**: APIs, marketplaces, persistência e cache
 - **IA (copy)**: [Pydantic AI](https://ai.pydantic.dev/) com saída estruturada (`MobileCopyOutput`), provedores **Google Gemini** (AI Studio) e **Groq**, instruções dinâmicas por pecado via `CopyGenDeps`
+- **IA (decisão)**: agente **Arbitragem Cognitiva** (`CognitiveArbitrageSelector`) classifica o SKU num dos 7 pecados, define `temperatura_copy` e alimenta a ordem de geração; decisão persistida em `campaigns.cognitive_selection`
 
 ## 🚀 Setup Rápido
 
@@ -88,7 +89,9 @@ curl -X POST http://localhost:9000/campaign/generate \
     "name": "Smartwatch Premium",
     "cost_usd": 25.50,
     "aliexpress_url": "https://example.com/item/12345",
-    "target_markets": ["MELI", "AMAZON_USA"]
+    "aliexpress_description": "Texto da página (opcional; melhora o agente de arbitragem cognitiva).",
+    "target_markets": ["MELI", "AMAZON_USA"],
+    "persist": true
   }'
 ```
 
@@ -224,8 +227,8 @@ Para explorar a API em desenvolvimento, use o Swagger na mesma porta publicada d
 
 ## 🔄 Fluxo de trabalho
 
-1. **Input**: URL do produto + custo (`POST /campaign/generate`)
-2. **IA**: Gera cópias e prompts de imagem
+1. **Input**: URL, custo e descrição opcional (`POST /campaign/generate`)
+2. **IA decisão**: agente classifica o pecado primário e `temperatura_copy`; em seguida gera cópias e prompts
 3. **Cálculo**: Preços em USD / BRL / EUR (câmbio com cache em Redis quando `REDIS_URL` está acessível)
 4. **Publicação**: `POST /campaign/publish` com adaptadores configurados
 5. **Monitoramento / otimização**: planejados na estratégia de produto; **não implementados** neste repositório
@@ -253,7 +256,8 @@ nexus-drop/
 make dev              # Iniciar ambiente dev
 make dev-down          # Parar ambiente dev
 make dev-tools        # Com Adminer/Redis-Commander
-make test             # Rodar testes
+make test             # Rodar testes (no container)
+make test-local       # Rodar pytest na máquina: pytest tests/
 make lint             # Linting do código
 make format           # Formatar código
 

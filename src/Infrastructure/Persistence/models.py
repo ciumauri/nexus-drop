@@ -36,7 +36,9 @@ class Campaign(Base):
     # Configuração
     target_markets = Column(JSON)  # ["MELI", "AMAZON_USA", "SHOPEE"]
     strategy_config = Column(JSON)  # Configurações específicas
-    
+    # Decisão do agente de arbitragem cognitiva (aprendizado / auditoria)
+    cognitive_selection = Column(JSON, nullable=True)
+
     # Status
     status = Column(String(20), default="draft")  # draft, generating, ready, published
     created_at = Column(DateTime(timezone=True), server_default=func.now())

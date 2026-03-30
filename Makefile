@@ -74,11 +74,14 @@ deploy: build
 # Testing
 test:
 	@echo "🧪 Running tests..."
-	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest tests/ -q
+
+test-local:
+	@pytest tests/ -q
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."
-	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest --cov=src --cov-report=html
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest tests/ --cov=src --cov-report=html
 
 lint:
 	@echo "🔍 Running linting..."

@@ -23,7 +23,15 @@ class ProductRequest(BaseModel):
     name: str = Field(..., description="Nome do produto")
     cost_usd: float = Field(..., gt=0, description="Custo em USD")
     aliexpress_url: str = Field(..., description="URL do AliExpress")
+    aliexpress_description: Optional[str] = Field(
+        default=None,
+        description="Descrição original (AliExpress); melhora a seleção cognitiva dos 7 pecados",
+    )
     target_markets: List[str] = Field(default=["MELI"], description="Markplaces alvo")
+    persist: bool = Field(
+        default=True,
+        description="Gravar produto/campanha no PostgreSQL com cognitive_selection",
+    )
 
 class CampaignResponse(BaseModel):
     product: Dict[str, Any]
@@ -102,7 +110,7 @@ def read_root():
 def generate_campaign(request: ProductRequest):
     """Gera campanha completa para dropshipping global"""
     try:
-        campaign = orchestrator.generate_campaign(request.dict())
+        campaign = orchestrator.generate_campaign(request.model_dump())
         return campaign
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -171,7 +179,12 @@ def marketplaces_status():
 @app.get("/ai/status")
 def ai_status():
     """Verifica status das APIs de IA"""
-    return orchestrator.ad_generator.get_ai_status()
+    status = orchestrator.ad_generator.get_ai_status()
+    status["cognitive_selector"] = {
+        "llm_ready": orchestrator.selector.is_llm_ready,
+        "model": orchestrator.selector.model_name,
+    }
+    return status
 
 @app.get("/exchange/rates")
 def get_exchange_rates():
