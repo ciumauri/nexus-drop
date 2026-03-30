@@ -1,0 +1,29 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+type GeneratePayload = {
+  name: string;
+  cost_usd: number;
+  aliexpress_url: string;
+  aliexpress_description?: string;
+};
+
+/**
+ * Usa o proxy Next `/api/nexus/*` para evitar CORS (browser -> FastAPI).
+ */
+export function useCampaignGenerate() {
+  return useMutation({
+    mutationFn: async (body: GeneratePayload) => {
+      const res = await fetch("/api/nexus/campaign/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || res.statusText);
+      }
+      return res.json() as Promise<Record<string, unknown>>;
+    },
+  });
+}

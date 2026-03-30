@@ -28,15 +28,6 @@ help:
 dev:
 	@echo "🚀 Starting development environment..."
 	./scripts/dev.sh
-	@echo ""
-	@echo "✅ Serviços iniciados em modo desenvolvimento"
-	@echo "API Principal: http://localhost:9000"
-	@echo "API Dev: http://localhost:9001"
-	@echo ""
-	@echo "📊 Documentação: http://localhost:9000/docs"
-	@echo "🔍 Health Check: http://localhost:9000/health"
-	@echo "🛠️  Adminer (DB): http://localhost:9080"
-	@echo "🔴 Redis Commander: http://localhost:9081"
 
 dev-tools:
 	@echo "🛠️  Starting development with tools..."

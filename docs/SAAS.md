@@ -1,0 +1,90 @@
+# Nexus Drop — blueprint SaaS (front + Supabase + FastAPI)
+
+Este documento alinha o repositório ao plano **multi-tenant** (vários vendedores), **RLS no Supabase**, **Next.js (App Router) + Shadcn/UI + TanStack Query**, e **FastAPI** como motor de IA/arbitragem.
+
+## Stack implementada no `web/`
+
+| Camada | Escolha |
+|--------|---------|
+| Front | Next.js 16+ (App Router), React 19 |
+| UI | Tailwind + **Shadcn/UI** (base-nova), dark mode **por defeito** (`layout` com `class="dark"`) |
+| Dados remotos (tenant) | **Supabase** (Postgres + Auth + RLS) — cliente browser em `src/lib/supabase/client.ts` |
+| Sync com API de arbitragem | **TanStack Query** (`src/components/providers/query-provider.tsx`) |
+| Proxy CORS | Rotas Next `src/app/api/nexus/[...path]/route.ts` → FastAPI |
+
+## Estrutura de pastas (front)
+
+```
+web/src/
+├── app/
+│   ├── (auth)/                 # Login, registo, recuperação
+│   │   ├── login/page.tsx
+│   │   ├── register/page.tsx
+│   │   └── forgot/page.tsx
+│   ├── (dashboard)/            # Layout com sidebar (retrátil)
+│   │   ├── layout.tsx
+│   │   ├── dashboard/page.tsx
+│   │   ├── inventory/page.tsx
+│   │   ├── campaigns/page.tsx
+│   │   ├── campaigns/new/page.tsx
+│   │   └── settings/page.tsx
+│   ├── api/nexus/[...path]/    # Proxy para FastAPI
+│   ├── layout.tsx
+│   └── page.tsx                # Landing SaaS
+├── components/
+│   ├── ui/                     # Shadcn
+│   ├── shared/                 # AppSidebar, UserButton, DashboardShell
+│   └── nexus/                  # SinSelector, MobilePreview, CampaignNew, DashboardOverview
+├── hooks/                      # use-campaign-generate.ts
+└── lib/
+    ├── api.ts                  # URLs pública vs interna (Docker)
+    └── supabase/               # client (+ server stub)
+```
+
+## Mapa de ecrãs
+
+1. **Dashboard** — `StatsCards` (mock), **AreaChart** (Recharts), lista **RecentCampaigns** (mock).
+2. **Nova campanha** — URL AliExpress, **Skeleton** durante `POST`, **Tabs** por cada um dos 7 pecados (`LUXURIA` … `PREGUICA`, alinhado a `src/Domain/Marketing/frameworks.py`), **SinSelector**, **MobilePreview**, `Card` / `Button` / `Badge` / `Dialog` (Dialog disponível em `components/ui`).
+3. **Integrações** — `Tabs` Meli / Amazon / Shopee, inputs tipo password, botão **Testar conexão** (placeholder até ligar à API).
+
+## Variáveis de ambiente
+
+### Front (`web`, `.env.local` ou Compose)
+
+| Variável | Uso |
+|----------|-----|
+| `NEXT_PUBLIC_API_URL` | URL que o **browser** usa para conceito de API (ex.: `http://localhost:9000`). |
+| `NEXUS_API_INTERNAL_URL` | URL que o **servidor Next** usa no Docker para o proxy (`http://api:8000`). Sem isto, o route handler pode não alcançar o FastAPI dentro da rede Compose. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Projeto Supabase. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Chave anon (RLS aplica no Postgres). |
+
+Ver também `.env.example` na raiz do monorepo.
+
+## SQL Supabase (RLS)
+
+Ficheiro único para colar no **SQL Editor** do Supabase:
+
+- [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql)
+
+Inclui `profiles`, `integrations`, `campaigns`, RLS e trigger opcional para criar `profile` em `auth.users`.
+
+## Próximos passos (backend / produto)
+
+1. **Supabase Auth no front** — fluxo email/password ou OAuth; trocar botões desativados em `(auth)/*` por `signIn` / `signUp`.
+2. **`@supabase/ssr`** — sessão em cookies para Server Components e route handlers seguros.
+3. **Middleware tenant no FastAPI** — JWT Supabase ou service role só no servidor; `user_id` em cada `campaign/generate` e leitura de `integrations` por vendedor.
+4. **supabase-py** (ou REST) no FastAPI para persistir campanhas no projeto Supabase, mantendo **RLS** para clients anon/authenticated.
+
+## Referência dos 7 pecados (domínio)
+
+Espelhados em `web/src/components/nexus/sins.ts` e no Python `EmotionalSins.GATILHOS` em `frameworks.py`.
+
+## Comando útil
+
+```bash
+cd web && npm run dev
+# ou, com API + proxy Docker:
+# make dev  (define NEXUS_API_INTERNAL_URL no serviço web)
+```
+
+Chamadas à API a partir do browser devem preferir **`/api/nexus/...`** para evitar CORS; o hook `useCampaignGenerate` já usa `/api/nexus/campaign/generate`.

@@ -17,8 +17,9 @@ if [ -f .env ]; then
   set +a
 fi
 
-WEB_URL="${NEXUS_BANNER_WEB_URL:-http://localhost:3001}"
+WEB_PORT="${WEB_HOST_PORT:-3010}"
 API_PORT="${API_HOST_PORT:-9000}"
+WEB_URL="${NEXUS_BANNER_WEB_URL:-http://localhost:${WEB_PORT}}"
 API_URL="${NEXUS_BANNER_API_URL:-http://localhost:${API_PORT}}"
 
 echo "🚀 Starting Nexus Drop Development Environment..."
@@ -34,12 +35,14 @@ echo "🐳 Starting development containers..."
 
 echo ""
 echo "✅ Serviços iniciados em modo desenvolvimento"
-echo "Web: ${WEB_URL}"
+echo "Web (Next): ${WEB_URL}"
 echo "API: ${API_URL}"
+echo "API secundária (opcional, perfil dev — segunda instância): http://localhost:9001"
 echo ""
 echo "📊 Documentação: ${API_URL}/docs"
 echo "🔍 Health Check: ${API_URL}/health"
-echo "🛠️  Adminer (DB): http://localhost:9080  (compose --profile tools)"
-echo "🔴 Redis Commander: http://localhost:9081  (compose --profile tools)"
+echo "🛠️  Adminer (DB): http://localhost:9080  (só com --profile tools ou make dev-tools)"
+echo "🔴 Redis Commander: http://localhost:9081  (idem)"
 echo ""
-echo "Logs: ${DC[*]} -f docker-compose.yml -f docker-compose.dev.yml logs -f api"
+echo "📜 Logs API:  ${DC[*]} -f docker-compose.yml -f docker-compose.dev.yml logs -f api"
+echo "📜 Logs Web:  ${DC[*]} -f docker-compose.yml -f docker-compose.dev.yml logs -f web"

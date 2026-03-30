@@ -10,6 +10,13 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 - **IA (copy)**: [Pydantic AI](https://ai.pydantic.dev/) com saída estruturada (`MobileCopyOutput`), provedores **Google Gemini** (AI Studio) e **Groq**, instruções dinâmicas por pecado via `CopyGenDeps`
 - **IA (decisão)**: agente **Arbitragem Cognitiva** (`CognitiveArbitrageSelector`) classifica o SKU num dos 7 pecados, define `temperatura_copy` e alimenta a ordem de geração; decisão persistida em `campaigns.cognitive_selection`
 
+### Frontend SaaS (`web/`)
+
+- **Next.js** (App Router) + **Tailwind** + **Shadcn/UI** + **TanStack Query**; **dark mode** por defeito.
+- Rotas agrupadas: `(auth)` (login, registo, recuperação), `(dashboard)` com **sidebar** retrátil (Dashboard, Meus produtos, Campanhas, Nova campanha, Integrações).
+- **Proxy** `/api/nexus/*` → FastAPI (evita CORS); no Docker definir `NEXUS_API_INTERNAL_URL=http://api:8000`.
+- **Supabase** (Auth + Postgres + RLS): SQL em [`docs/supabase/nexus_saas.sql`](docs/supabase/nexus_saas.sql) e blueprint em [**`docs/SAAS.md`**](docs/SAAS.md).
+
 ## 🚀 Setup Rápido
 
 ### 1. Configurar Ambiente
@@ -74,6 +81,7 @@ make status
 - **API principal** (`make dev` / `docker compose … up`): http://localhost:9000
 - **Documentação (Swagger)**: http://localhost:9000/docs
 - **Segunda instância da API** (porta 8001 *dentro* do container, 9001 no host): exige perfil `dev` — `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up`
+- **App Next.js (dev, Compose)**: http://localhost:3010 por padrão (`WEB_HOST_PORT`; 3001 costuma estar ocupada por outros serviços)
 - **Adminer** e **Redis Commander**: apenas com perfil `tools` — `make dev-tools` ou `--profile tools` (9080 e 9081)
 
 **Redis no host:** o compose publica Redis em **6380** por padrão (`REDIS_HOST_PORT`) para evitar conflito com Redis local na 6379. Dentro da rede Docker a API usa `redis://redis:6379/0`.

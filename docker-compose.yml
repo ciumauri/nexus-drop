@@ -32,7 +32,7 @@ services:
     ports:
       - "${API_HOST_PORT:-9000}:8000"
     environment:
-      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3001}
+      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
       - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
       - DATABASE_URL=postgresql://${DB_USER:-nexus_admin}:${DB_PASSWORD:-nexus_pass}@db:5432/${DB_NAME:-nexus_global}
       - REDIS_URL=redis://redis:6379/0
@@ -55,3 +55,4 @@ services:
 
 volumes:
   postgres_data:
+  web_node_modules:
