@@ -7,7 +7,7 @@ help:
 	@echo "Development Commands:"
 	@echo "  dev        - Start development environment"
 	@echo "  dev-down   - Stop development environment"
-	@echo "  dev-tools  - Start dev with tools (adminer, redis-commander)"
+	@echo "  dev-tools  - Start dev with tools (redis-commander)"
 	@echo "  test       - Run tests"
 	@echo "  lint       - Run code linting"
 	@echo "  format     - Format code with black"
@@ -22,7 +22,7 @@ help:
 	@echo "  health     - Health check"
 	@echo "  clean      - Clean containers and volumes"
 	@echo "  shell      - Access API shell"
-	@echo "  db-shell   - Access database shell"
+	@echo "  db-shell   - Dica: SQL Editor no Supabase (ou psql com DATABASE_URL)"
 
 # Development
 dev:
@@ -105,9 +105,6 @@ logs:
 logs-api:
 	docker-compose logs -f api
 
-logs-db:
-	docker-compose logs -f db
-
 health:
 	@echo "🔍 Health check..."
 	@curl -f http://localhost:9000/health || echo "❌ API not responding"
@@ -117,8 +114,9 @@ shell:
 	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec api bash
 
 db-shell:
-	@echo "🐚 Accessing database shell..."
-	docker-compose -f docker-compose.yml -f docker-compose.dev.yml exec db psql -U nexus_admin -d nexus_global
+	@echo "Banco: Supabase (SQL Editor) ou, com psql instalado:"
+	@echo "  psql \"$$DATABASE_URL\""
+	@test -n "$$DATABASE_URL" || (echo "Defina DATABASE_URL no .env" && exit 1)
 
 # Cleanup
 clean:

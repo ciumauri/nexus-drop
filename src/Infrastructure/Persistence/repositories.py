@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 from .models import Product, Campaign, Publication, ExchangeRate
 from datetime import datetime, timedelta
 
@@ -69,6 +69,23 @@ class CampaignRepository:
         return self.db.query(Campaign).filter(
             Campaign.status == "ready"
         ).all()
+
+    def get_latest_with_product(self) -> Optional[Tuple[Campaign, Product]]:
+        campaign = (
+            self.db.query(Campaign)
+            .order_by(Campaign.created_at.desc())
+            .first()
+        )
+        if campaign is None:
+            return None
+        product = (
+            self.db.query(Product)
+            .filter(Product.id == campaign.product_id)
+            .first()
+        )
+        if product is None:
+            return None
+        return campaign, product
 
 class PublicationRepository:
     def __init__(self, db: Session):

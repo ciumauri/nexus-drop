@@ -3,10 +3,25 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.declarative import declarative_base
 import os
 
-# Database configuration
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://nexus_admin:nexus_pass@localhost:5432/nexus_global")
+def _normalize_database_url(url: str) -> str:
+    """Supabase pooler/direct exige SSL; psycopg2 aceita sslmode na query string."""
+    if not url:
+        return url
+    if "supabase.co" in url and "sslmode=" not in url:
+        return f"{url}{'&' if '?' in url else '?'}sslmode=require"
+    return url
 
-engine = create_engine(DATABASE_URL)
+
+_raw_db_url = (os.getenv("DATABASE_URL") or "").strip()
+if not _raw_db_url:
+    raise RuntimeError(
+        "DATABASE_URL não está definida. Use a connection string do Postgres do "
+        "Supabase no .env (ver .env.example)."
+    )
+
+DATABASE_URL = _normalize_database_url(_raw_db_url)
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

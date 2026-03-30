@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,96 @@ import { SinSelector } from "@/components/nexus/sin-selector";
 import { MobilePreview } from "@/components/nexus/mobile-preview";
 import { NEXUS_SINS, type NexusSin } from "@/components/nexus/sins";
 import { useCampaignGenerate } from "@/hooks/use-campaign-generate";
+import { useLatestCampaign } from "@/hooks/use-latest-campaign";
+import {
+  getCopyVariantsForSin,
+  narrowCampaignResponse,
+  type CampaignGenerateResponse,
+  type CopyVariant,
+} from "@/lib/campaign-generate-types";
+
+function TabSinPanel({
+  sin,
+  productName,
+  hasCampaignResult,
+  variants,
+  primarySin,
+}: {
+  sin: NexusSin;
+  productName: string;
+  hasCampaignResult: boolean;
+  variants: CopyVariant[];
+  primarySin: string | null;
+}) {
+  const preview = variants[0];
+  const isPrimaryTab = primarySin === sin;
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm flex flex-wrap items-center gap-2">
+            Copy — {sin}
+            {isPrimaryTab ? (
+              <Badge className="font-normal">Pecado primário (API)</Badge>
+            ) : (
+              <Badge variant="outline" className="font-normal">
+                Variante por gatilho
+              </Badge>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {!hasCampaignResult ? (
+            <p className="text-sm text-muted-foreground">
+              Aguardando geração… Use &quot;Gerar com IA&quot; para carregar as
+              copies.
+            </p>
+          ) : variants.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma variante <code className="text-xs">{sin}_*</code> na resposta
+              da API.
+            </p>
+          ) : (
+            variants.map((v) => (
+              <div
+                key={v.key}
+                className="space-y-2 rounded-lg border border-border/80 bg-muted/30 p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    {v.key}
+                  </span>
+                </div>
+                <p className="text-sm font-semibold leading-snug">
+                  {v.headline_mobile}
+                </p>
+                <p className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                  {v.body_text}
+                </p>
+                <p className="text-xs font-medium text-primary">{v.cta_text}</p>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+      <MobilePreview
+        title={preview?.headline_mobile ?? productName}
+        body={
+          preview?.body_text ??
+          (hasCampaignResult
+            ? "Nenhuma headline/corpo para este gatilho."
+            : "Preview do anúncio no estilo marketplace.")
+        }
+        cta={preview?.cta_text}
+        sin={sin}
+        conversionHint={
+          hasCampaignResult ? (preview ? "Alta (mock)" : "Sem copy") : "—"
+        }
+      />
+    </div>
+  );
+}
 
 export function CampaignNewPage() {
   const [url, setUrl] = useState("");
@@ -18,13 +109,46 @@ export function CampaignNewPage() {
   const [cost, setCost] = useState("25");
   const [selectedSin, setSelectedSin] = useState<NexusSin | null>(null);
   const [activeTab, setActiveTab] = useState<string>(NEXUS_SINS[0]);
+  const hydratedCampaignId = useRef<number | null>(null);
+  const qc = useQueryClient();
+  const latestQ = useLatestCampaign();
   const mut = useCampaignGenerate();
 
-  const result = mut.data as Record<string, unknown> | undefined;
-  const copySnippet =
-    typeof result === "object" && result !== null
-      ? JSON.stringify(result, null, 2).slice(0, 1200)
-      : "Execute a geracao para ver a resposta da API aqui (mapear campos reais depois).";
+  const effectiveRaw =
+    (mut.data as CampaignGenerateResponse | undefined) ??
+    latestQ.data ??
+    null;
+  const payload = narrowCampaignResponse(effectiveRaw);
+  const hasCampaignResult =
+    payload !== null &&
+    Boolean(
+      payload.product ||
+        (payload.copies && Object.keys(payload.copies).length > 0)
+    );
+
+  const stored = effectiveRaw as CampaignGenerateResponse | null;
+  const campaignId = stored?.campaign_id;
+  const persistedAt = stored?.persisted_at;
+  const loadedFromDatabase =
+    hasCampaignResult && Boolean(latestQ.data) && !mut.data && !mut.isPending;
+
+  const productName =
+    payload?.product?.name?.trim() || name.trim() || "Produto";
+
+  useEffect(() => {
+    const src = latestQ.data;
+    if (!src?.product || mut.data) return;
+    const id = src.campaign_id;
+    if (id === undefined || id === null) return;
+    if (hydratedCampaignId.current === id) return;
+    hydratedCampaignId.current = id;
+    const p = src.product;
+    if (typeof p.name === "string") setName(p.name);
+    if (typeof p.cost_usd === "number") setCost(String(p.cost_usd));
+    if (typeof p.aliexpress_url === "string" && p.aliexpress_url) {
+      setUrl(p.aliexpress_url);
+    }
+  }, [latestQ.data, mut.data]);
 
   return (
     <div className="space-y-8 max-w-6xl">
@@ -33,6 +157,32 @@ export function CampaignNewPage() {
         <p className="text-sm text-muted-foreground">
           URL do AliExpress, processamento na API FastAPI, abas por pecado capital.
         </p>
+        {latestQ.isError ? (
+          <p className="text-xs text-destructive mt-2">
+            Não foi possível carregar a última campanha do servidor.
+          </p>
+        ) : null}
+        {loadedFromDatabase && campaignId !== undefined ? (
+          <p className="text-xs text-muted-foreground mt-2 flex flex-wrap items-center gap-2">
+            <Badge variant="secondary" className="font-normal">
+              Campanha #{campaignId} (banco de dados)
+            </Badge>
+            {persistedAt ? (
+              <span>
+                Persistida em{" "}
+                {new Date(persistedAt).toLocaleString("pt-BR", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                })}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
+        {mut.isSuccess && campaignId !== undefined ? (
+          <p className="text-xs text-muted-foreground mt-2">
+            Campanha #{campaignId} gravada no PostgreSQL após a geração.
+          </p>
+        ) : null}
       </div>
 
       <Card>
@@ -74,14 +224,21 @@ export function CampaignNewPage() {
               />
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 items-center">
             <Button
               onClick={() =>
-                mut.mutate({
-                  name: name || "Produto",
-                  cost_usd: parseFloat(cost) || 0,
-                  aliexpress_url: url || "https://example.com",
-                })
+                mut.mutate(
+                  {
+                    name: name || "Produto",
+                    cost_usd: parseFloat(cost) || 0,
+                    aliexpress_url: url || "https://example.com",
+                  },
+                  {
+                    onSuccess: (data) => {
+                      qc.setQueryData(["campaign", "latest"], data);
+                    },
+                  }
+                )
               }
               disabled={mut.isPending}
             >
@@ -94,7 +251,7 @@ export function CampaignNewPage() {
         </CardContent>
       </Card>
 
-      {mut.isPending ? (
+      {mut.isPending || latestQ.isLoading ? (
         <div className="space-y-3">
           <Skeleton className="h-10 w-full max-w-md" />
           <Skeleton className="h-48 w-full" />
@@ -112,6 +269,34 @@ export function CampaignNewPage() {
         />
       </div>
 
+      {hasCampaignResult && payload?.product ? (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">Produto (resposta da API)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p className="font-medium">{payload.product.name ?? productName}</p>
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              {typeof payload.product.cost_usd === "number" ? (
+                <Badge variant="secondary">Custo USD {payload.product.cost_usd}</Badge>
+              ) : null}
+              {payload.product.prices
+                ? Object.entries(payload.product.prices).map(([cur, val]) => (
+                    <Badge key={cur} variant="outline">
+                      {cur} {typeof val === "number" ? val.toFixed(2) : val}
+                    </Badge>
+                  ))
+                : null}
+            </div>
+            {payload.strategy?.cognitive_arbitrage?.justificativa ? (
+              <p className="text-xs text-muted-foreground leading-relaxed border-t pt-2 mt-2">
+                {payload.strategy.cognitive_arbitrage.justificativa}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex h-auto min-h-10 w-full flex-wrap justify-start gap-1 bg-muted/40 p-1">
           {NEXUS_SINS.map((s) => (
@@ -126,33 +311,15 @@ export function CampaignNewPage() {
         </TabsList>
         {NEXUS_SINS.map((s) => (
           <TabsContent key={s} value={s} className="mt-6">
-            <div className="grid gap-6 lg:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm flex items-center gap-2">
-                    Copy — {s}
-                    <Badge variant="outline" className="font-normal">
-                      Prob. conversao (mock)
-                    </Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <pre className="max-h-[360px] overflow-auto rounded-md bg-muted/50 p-3 text-xs leading-relaxed">
-                    {mut.isSuccess ? copySnippet : "Aguardando geracao…"}
-                  </pre>
-                </CardContent>
-              </Card>
-              <MobilePreview
-                title={name || "Titulo do anuncio"}
-                body={
-                  mut.isSuccess
-                    ? copySnippet.slice(0, 400)
-                    : "Preview do anuncio no estilo marketplace."
-                }
-                sin={s}
-                conversionHint={mut.isSuccess ? "Alta (mock)" : "—"}
-              />
-            </div>
+            <TabSinPanel
+              sin={s}
+              productName={productName}
+              hasCampaignResult={hasCampaignResult}
+              variants={getCopyVariantsForSin(payload?.copies, s)}
+              primarySin={
+                payload?.strategy?.cognitive_arbitrage?.pecado_primario ?? null
+              }
+            />
           </TabsContent>
         ))}
       </Tabs>

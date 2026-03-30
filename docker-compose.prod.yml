@@ -9,14 +9,29 @@ services:
     environment:
       - DEBUG=false
       - LOG_LEVEL=info
+      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
+      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - MELI_CLIENT_ID=${MELI_CLIENT_ID}
+      - MELI_CLIENT_SECRET=${MELI_CLIENT_SECRET}
+      - MELI_ACCESS_TOKEN=${MELI_ACCESS_TOKEN}
+      - AMAZON_REFRESH_TOKEN=${AMAZON_REFRESH_TOKEN}
+      - AMAZON_LWA_APP_ID=${AMAZON_LWA_APP_ID}
+      - AMAZON_LWA_CLIENT_SECRET=${AMAZON_LWA_CLIENT_SECRET}
+      - AMAZON_AWS_ACCESS_KEY=${AMAZON_AWS_ACCESS_KEY}
+      - AMAZON_AWS_SECRET_KEY=${AMAZON_AWS_SECRET_KEY}
+      - AMAZON_ROLE_ARN=${AMAZON_ROLE_ARN}
+      - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
+      - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
     # Remove volumes para produção (imagem deve conter tudo)
     # volumes:
     #   - .:/app
     command: >
       sh -c "alembic upgrade head && gunicorn src.main:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 300 --access-logfile - --error-logfile -"
     depends_on:
-      db:
-        condition: service_healthy
       redis:
         condition: service_started
     healthcheck:
@@ -25,26 +40,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-
-  db:
-    image: postgres:15-alpine
-    container_name: nexus-db-prod
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: ${DB_NAME}
-    # Remove port mapping para produção (usar rede interna)
-    # ports:
-    #   - "5432:5432"
-    volumes:
-      - nexus_postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -74,9 +69,9 @@ services:
     environment:
       - DEBUG=false
       - LOG_LEVEL=info
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
-      db:
-        condition: service_healthy
       redis:
         condition: service_started
 
@@ -92,9 +87,9 @@ services:
     environment:
       - DEBUG=false
       - LOG_LEVEL=info
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
-      db:
-        condition: service_healthy
       redis:
         condition: service_started
 
@@ -151,8 +146,6 @@ services:
       - monitoring
 
 volumes:
-  nexus_postgres_data:
-    driver: local
   nexus_redis_data:
     driver: local
   nexus_prometheus_data:

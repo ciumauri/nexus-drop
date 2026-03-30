@@ -147,6 +147,7 @@ class NexusOrchestrator:
                 "name": product.name,
                 "cost_usd": product.cost_usd,
                 "prices": prices,
+                "aliexpress_url": url or None,
             },
             "copies": copies,
             "image_prompts": image_prompts,

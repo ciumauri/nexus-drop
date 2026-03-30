@@ -7,6 +7,7 @@ import type { NexusSin } from "@/components/nexus/sins";
 type Props = {
   title: string;
   body: string;
+  cta?: string;
   sin: NexusSin | null;
   conversionHint?: string;
 };
@@ -14,6 +15,7 @@ type Props = {
 export function MobilePreview({
   title,
   body,
+  cta,
   sin,
   conversionHint = "—",
 }: Props) {
@@ -43,6 +45,11 @@ export function MobilePreview({
                 <p className="text-xs text-zinc-400 whitespace-pre-wrap leading-relaxed">
                   {body || "A copy gerada pela IA aparece aqui (Mercado Livre / Shopee)."}
                 </p>
+                {cta ? (
+                  <p className="text-[11px] font-semibold text-sky-400/90 leading-snug pt-1">
+                    {cta}
+                  </p>
+                ) : null}
               </div>
             </ScrollArea>
             <div className="mt-2 flex items-center justify-between text-[10px] text-zinc-500">

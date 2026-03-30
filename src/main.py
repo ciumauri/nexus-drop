@@ -38,6 +38,14 @@ class CampaignResponse(BaseModel):
     copies: Dict[str, Any]  # Mudado para Any para aceitar objetos
     image_prompts: Dict[str, Any]  # Mudado para Any
     strategy: Dict[str, Any]
+    campaign_id: Optional[int] = Field(
+        default=None,
+        description="ID interno (PostgreSQL) quando persistido",
+    )
+    persisted_at: Optional[str] = Field(
+        default=None,
+        description="ISO timestamp da última campanha salva (GET /campaign/latest)",
+    )
 
 class PublishRequest(BaseModel):
     campaign_data: CampaignData
@@ -111,9 +119,61 @@ def generate_campaign(request: ProductRequest):
     """Gera campanha completa para dropshipping global"""
     try:
         campaign = orchestrator.generate_campaign(request.model_dump())
-        return campaign
+        return CampaignResponse(
+            product=campaign["product"],
+            copies=campaign["copies"],
+            image_prompts=campaign["image_prompts"],
+            strategy=campaign["strategy"],
+            campaign_id=_extract_campaign_id(campaign.get("strategy")),
+            persisted_at=None,
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _extract_campaign_id(strategy: Any) -> Optional[int]:
+    if not isinstance(strategy, dict):
+        return None
+    ca = strategy.get("cognitive_arbitrage")
+    if not isinstance(ca, dict):
+        return None
+    cid = ca.get("campaign_id")
+    return int(cid) if isinstance(cid, int) else None
+
+
+@app.get("/campaign/latest", response_model=CampaignResponse)
+def get_latest_campaign():
+    """Última campanha persistida (PostgreSQL). Mesmo formato de /campaign/generate."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        row = cr.get_latest_with_product()
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Nenhuma campanha salva no banco ainda.",
+            )
+        campaign, product = row
+        ts = campaign.updated_at or campaign.created_at
+        persisted_at = ts.isoformat() if ts is not None else None
+        return CampaignResponse(
+            product={
+                "name": product.name,
+                "cost_usd": product.cost_usd,
+                "prices": product.prices or {},
+                "aliexpress_url": product.aliexpress_url,
+            },
+            copies=campaign.copies or {},
+            image_prompts=campaign.image_prompts or {},
+            strategy=campaign.strategy_config or {},
+            campaign_id=campaign.id,
+            persisted_at=persisted_at,
+        )
+    finally:
+        db.close()
 
 @app.post("/campaign/publish", response_model=PublishResponse)
 def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks):

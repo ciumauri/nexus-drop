@@ -17,7 +17,6 @@ services:
     ports:
       - "${API_HOST_PORT:-9000}:8000"
     depends_on:
-      - db
       - redis
 
   # Next.js (dev). Produção: Vercel. Host 3010 — evita conflito com serviço local na 3001.
@@ -58,14 +57,13 @@ services:
     environment:
       - DEBUG=true
       - LOG_LEVEL=debug
-      - DATABASE_URL=postgresql://nexus_admin:nexus_pass@db:5432/nexus_global
+      - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=redis://redis:6379/0
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GROQ_API_KEY=${GROQ_API_KEY}
     ports:
       - "9001:8001"
     depends_on:
-      - db
       - redis
     profiles:
       - dev
@@ -82,27 +80,14 @@ services:
       sh -c "python -c 'print(\"Worker development ready\")' && sleep infinity"
     environment:
       - DEBUG=true
-      - DATABASE_URL=postgresql://nexus_admin:nexus_pass@db:5432/nexus_global
+      - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=redis://redis:6379/0
     depends_on:
-      - db
       - redis
     profiles:
       - worker
 
-  # Ferramentas de desenvolvimento
-  adminer:
-    image: adminer:latest
-    container_name: nexus-adminer
-    ports:
-      - "9080:8080"
-    environment:
-      - ADMINER_DEFAULT_SERVER=db
-    depends_on:
-      - db
-    profiles:
-      - tools
-
+  # Ferramentas de desenvolvimento (Postgres: use o SQL Editor do Supabase)
   redis-commander:
     image: rediscommander/redis-commander:latest
     container_name: nexus-redis-commander

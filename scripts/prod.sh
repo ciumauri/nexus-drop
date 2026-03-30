@@ -11,7 +11,7 @@ fi
 
 # Validate required variables
 source .env
-required_vars=("DB_USER" "DB_PASSWORD" "DB_NAME" "GEMINI_API_KEY")
+required_vars=("DATABASE_URL" "GEMINI_API_KEY")
 
 for var in "${required_vars[@]}"; do
     if [ -z "${!var}" ]; then

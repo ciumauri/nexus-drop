@@ -1,17 +1,5 @@
+# API + Redis. Banco: Supabase (defina DATABASE_URL no .env).
 services:
-  db:
-    image: postgres:15-alpine
-    container_name: nexus_db
-    restart: always
-    environment:
-      POSTGRES_USER: ${DB_USER:-nexus_admin}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-nexus_pass}
-      POSTGRES_DB: ${DB_NAME:-nexus_global}
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
   redis:
     image: redis:7-alpine
     container_name: nexus_cache
@@ -34,7 +22,7 @@ services:
     environment:
       - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
       - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
-      - DATABASE_URL=postgresql://${DB_USER:-nexus_admin}:${DB_PASSWORD:-nexus_pass}@db:5432/${DB_NAME:-nexus_global}
+      - DATABASE_URL=${DATABASE_URL}
       - REDIS_URL=redis://redis:6379/0
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GROQ_API_KEY=${GROQ_API_KEY}
@@ -50,9 +38,7 @@ services:
       - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
       - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
     depends_on:
-      - db
       - redis
 
 volumes:
-  postgres_data:
   web_node_modules:

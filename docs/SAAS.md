@@ -60,20 +60,24 @@ web/src/
 
 Ver também `.env.example` na raiz do monorepo.
 
-## SQL Supabase (RLS)
+## Postgres: sempre Supabase (+ Alembic)
 
-Ficheiro único para colar no **SQL Editor** do Supabase:
+Dev e prod: **`DATABASE_URL`** é a URI do **Postgres do Supabase**. Não há Postgres no Docker deste repositório. Tabelas de negócio (`products`, `campaigns`, …) vêm do **Alembic** (`alembic upgrade head`).
+
+## SQL Supabase (Auth + RLS auxiliar)
+
+Depois das migrações, cole no **SQL Editor**:
 
 - [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql)
 
-Inclui `profiles`, `integrations`, `campaigns`, RLS e trigger opcional para criar `profile` em `auth.users`.
+Cria `profiles`, `integrations`, políticas RLS e trigger em `auth.users`. **Não** define `campaigns`: essa tabela é a do Alembic.
 
 ## Próximos passos (backend / produto)
 
 1. **Supabase Auth no front** — fluxo email/password ou OAuth; trocar botões desativados em `(auth)/*` por `signIn` / `signUp`.
 2. **`@supabase/ssr`** — sessão em cookies para Server Components e route handlers seguros.
-3. **Middleware tenant no FastAPI** — JWT Supabase ou service role só no servidor; `user_id` em cada `campaign/generate` e leitura de `integrations` por vendedor.
-4. **supabase-py** (ou REST) no FastAPI para persistir campanhas no projeto Supabase, mantendo **RLS** para clients anon/authenticated.
+3. **Middleware tenant no FastAPI** — JWT Supabase; coluna `user_id` (uuid) em `campaigns` / `products` quando fizer sentido, alinhada ao Auth.
+4. Cliente **`supabase-py`** ou REST só onde precisar de service role (evitar expor no browser).
 
 ## Referência dos 7 pecados (domínio)
 

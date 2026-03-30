@@ -1,5 +1,14 @@
--- Nexus Drop SaaS — executar no SQL Editor do Supabase (projeto novo ou schema dedicado).
--- Depois: ativar Auth, copiar URL + anon key para NEXT_PUBLIC_* no front.
+-- Nexus Drop — Supabase (Auth + tabelas SaaS auxiliares)
+-- Execute no SQL Editor do Supabase NO MESMO projeto onde a API aponta DATABASE_URL.
+--
+-- ORDEM RECOMENDADA:
+--   1) Defina DATABASE_URL no .env (connection string do Supabase).
+--   2) Rode `alembic upgrade head` (API / CI) — cria public.products, public.campaigns,
+--      public.publications, etc., no schema esperado pelo FastAPI.
+--   3) Rode ESTE script — cria profiles, integrations e trigger de Auth.
+--
+-- NÃO recrie aqui uma tabela "campaigns": o modelo oficial é o do Alembic (integer id,
+-- product_id, copies JSON, …). Uma segunda definição quebraria o banco.
 
 create extension if not exists "uuid-ossp";
 
@@ -12,7 +21,7 @@ create table if not exists public.profiles (
   created_at timestamptz default now()
 );
 
--- Credenciais de marketplace (preferir Vault / cifrado; jsonb é placeholder de evolução)
+-- Credenciais de marketplace (evoluir para Vault / cifrado)
 create table if not exists public.integrations (
   id uuid default uuid_generate_v4() primary key,
   user_id uuid references auth.users on delete cascade not null,
@@ -23,24 +32,9 @@ create table if not exists public.integrations (
   unique (user_id, platform)
 );
 
--- Campanhas (IA + cópias)
-create table if not exists public.campaigns (
-  id uuid default uuid_generate_v4() primary key,
-  user_id uuid references auth.users on delete cascade not null,
-  product_url text not null,
-  product_name text,
-  selected_sin text,
-  copies jsonb,
-  prices jsonb,
-  status text default 'draft' check (status in ('draft', 'processing', 'published')),
-  created_at timestamptz default now()
-);
-
 alter table public.profiles enable row level security;
 alter table public.integrations enable row level security;
-alter table public.campaigns enable row level security;
 
--- Políticas: cada vendedor só vê o seu
 create policy "profiles_select_own" on public.profiles
   for select using (auth.uid() = id);
 
@@ -53,10 +47,6 @@ create policy "profiles_insert_own" on public.profiles
 create policy "integrations_all_own" on public.integrations
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
-create policy "campaigns_all_own" on public.campaigns
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
-
--- Opcional: perfil automático ao registar (ajustar conforme fluxo Auth)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql

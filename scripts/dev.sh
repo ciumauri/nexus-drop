@@ -41,7 +41,7 @@ echo "API secundária (opcional, perfil dev — segunda instância): http://loca
 echo ""
 echo "📊 Documentação: ${API_URL}/docs"
 echo "🔍 Health Check: ${API_URL}/health"
-echo "🛠️  Adminer (DB): http://localhost:9080  (só com --profile tools ou make dev-tools)"
+echo "🗄️  Postgres: SQL Editor do Supabase (não há DB no Docker)"
 echo "🔴 Redis Commander: http://localhost:9081  (idem)"
 echo ""
 echo "📜 Logs API:  ${DC[*]} -f docker-compose.yml -f docker-compose.dev.yml logs -f api"

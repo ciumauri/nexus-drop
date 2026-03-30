@@ -82,7 +82,7 @@ make status
 - **Documentação (Swagger)**: http://localhost:9000/docs
 - **Segunda instância da API** (porta 8001 *dentro* do container, 9001 no host): exige perfil `dev` — `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up`
 - **App Next.js (dev, Compose)**: http://localhost:3010 por padrão (`WEB_HOST_PORT`; 3001 costuma estar ocupada por outros serviços)
-- **Adminer** e **Redis Commander**: apenas com perfil `tools` — `make dev-tools` ou `--profile tools` (9080 e 9081)
+- **Redis Commander**: com perfil `tools` — `make dev-tools` ou `--profile tools` (9081). Postgres: **SQL Editor do Supabase**.
 
 **Redis no host:** o compose publica Redis em **6380** por padrão (`REDIS_HOST_PORT`) para evitar conflito com Redis local na 6379. Dentro da rede Docker a API usa `redis://redis:6379/0`.
 
@@ -210,9 +210,10 @@ Copie `.env.example` para `.env` e preencha. Nomes das variáveis seguem o que `
 
 - **`GEMINI_API_KEY`**: sem ela, a geração de campanha falha em runtime.
 
-### Core (local vs Docker)
+### Core (banco e cache)
 
-- **`DATABASE_URL` / `REDIS_URL`**: em desenvolvimento local apontam para `localhost`. Com a API **dentro** do Docker, o Compose define `DATABASE_URL` e `REDIS_URL` para os serviços `db` e `redis` (não use `localhost` nesses casos dentro do container).
+- **`DATABASE_URL`**: **obrigatória** — connection string do **Postgres do Supabase** (dev e prod). O Compose repassa ao container `api`. Não há serviço Postgres neste repositório.
+- **`REDIS_URL`**: local `localhost` na API no host; dentro do Compose use `redis://redis:6379/0` (já definido no YAML).
 - Opcional: **`GROQ_API_KEY`** — segundo provedor de IA no `AdGeneratorService`.
 
 ### Marketplaces (ativam adaptadores quando preenchidos)
@@ -225,7 +226,7 @@ Copie `.env.example` para `.env` e preencha. Nomes das variáveis seguem o que `
 
 - **`API_HOST_PORT`**, **`REDIS_HOST_PORT`**, **`NEXUS_BANNER_WEB_URL`**, **`NEXUS_BANNER_API_URL`**: veja comentários em `.env.example`.
 
-Persistência (SQLAlchemy + Alembic) existe no repositório; o fluxo principal da API ainda não grava campanhas automaticamente nesse banco em todos os caminhos.
+Persistência: **SQLAlchemy + Alembic** com `DATABASE_URL` (Supabase recomendado). Rode `alembic upgrade head` antes da API em ambiente novo.
 
 ## 📈 Métricas e documentação da API
 
@@ -263,7 +264,7 @@ nexus-drop/
 # Desenvolvimento
 make dev              # Iniciar ambiente dev
 make dev-down          # Parar ambiente dev
-make dev-tools        # Com Adminer/Redis-Commander
+make dev-tools        # Com Redis-Commander (+ tools)
 make test             # Rodar testes (no container)
 make test-local       # Rodar pytest na máquina: pytest tests/
 make lint             # Linting do código
@@ -277,7 +278,7 @@ make deploy           # Deploy completo
 # Banco de dados
 make migrate          # Rodar migrations
 make migration        # Criar nova migration
-make db-shell         # Acessar PostgreSQL
+make db-shell         # Lembrete: Supabase SQL Editor / psql $$DATABASE_URL
 
 # Utilitários
 make logs             # Ver logs
