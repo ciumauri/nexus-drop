@@ -14,10 +14,13 @@ class ImpulseFramework:
     }
 
 class EmotionalSins:
-    """Os 7 Pecados aplicados ao Desejo Inconsciente"""
+    """Os 7 Pecados aplicados ao Desejo Inconsciente e Conversão Global"""
     GATILHOS = {
-        "LUXURIA": "Estética, prazer visual e sensorial.",
-        "INVEJA": "Status social e exclusividade (ter o que outros querem).",
-        "SOBERBA": "Pertencer a uma elite, superioridade.",
-        "AVAREZA": "Ganho rápido, economia de elite, segredo de preço."
+        "LUXURIA": "Foco na estética, prazer visual, toque e desejo sensorial.",
+        "INVEJA": "Status social, exclusividade e o desejo de ter o que o outro cobiça.",
+        "SOBERBA": "Sentimento de superioridade, pertencer a uma elite e autoridade.",
+        "AVAREZA": "Sensação de levar vantagem, segredo de preço e ganho de elite.",
+        "IRA": "Revolta contra a ineficiência, proteção e solução de frustrações.",
+        "GULA": "Abundância, consumo sem culpa, combos irresistíveis e saciedade.",
+        "PREGUICA": "Esforço zero, automação, conforto extremo e ganho de tempo.",
     }

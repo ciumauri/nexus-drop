@@ -4,9 +4,10 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 
 ## 🏗️ Arquitetura
 
-- **Domain**: Entidades de negócio e frameworks de marketing (10 passos de impulso + 4 gatilhos emocionais implementados)
+- **Domain**: Entidades de negócio e frameworks de marketing (10 passos de impulso + 7 gatilhos emocionais em `EmotionalSins`)
 - **Application**: Casos de uso e orquestração de IA
 - **Infrastructure**: APIs, marketplaces, persistência e cache
+- **IA (copy)**: [Pydantic AI](https://ai.pydantic.dev/) com saída estruturada (`MobileCopyOutput`), provedores **Google Gemini** (AI Studio) e **Groq**, instruções dinâmicas por pecado via `CopyGenDeps`
 
 ## 🚀 Setup Rápido
 
@@ -121,14 +122,11 @@ curl http://localhost:9000/ai/status
 9. **IRON_GUARANTEE** - Risco zero
 10. **PULSE_CLOSE** - Escassez e gatilho de impulso
 
-### Gatilhos emocionais (domínio atual)
+### Gatilhos emocionais (`EmotionalSins`)
 
-No código (`EmotionalSins`), quatro pilares geram cópias e prompts:
+Sete pecados geram cópias e prompts (até 28 textos: 7 gatilhos × passos 1, 3, 6 e 10). O orquestrador prioriza gatilhos por heurística no nome/URL (ex.: automação → **PREGUICA**, segurança → **IRA**, kits/comida → **GULA**).
 
-- **LUXURIA**: Estética, prazer visual e sensorial
-- **INVEJA**: Status social e exclusividade
-- **SOBERBA**: Pertencer a uma elite, superioridade
-- **AVAREZA**: Ganho rápido, economia de elite
+- **LUXURIA**, **INVEJA**, **SOBERBA**, **AVAREZA**, **IRA**, **GULA**, **PREGUICA** — ver descrições em `src/Domain/Marketing/frameworks.py`
 
 ## 🏪 Marketplaces Suportados
 

@@ -1,262 +1,368 @@
-import google.generativeai as genai
-from groq import Groq
-from typing import Dict, Any, List
+from __future__ import annotations
+
 import os
-import json
+from typing import Any, Dict, List, Optional
+
+from src.Domain.Marketing.frameworks import EmotionalSins
+from src.Infrastructure.AI.copy_models import CopyGenDeps, MobileCopyOutput
+
+try:
+    from pydantic_ai import Agent, RunContext
+except ImportError:  # pragma: no cover
+    Agent = None  # type: ignore[misc, assignment]
+    RunContext = None  # type: ignore[misc, assignment]
+
+
+def _build_copy_agent(model: Any) -> Any:
+    """Agente com saída estruturada e regras por pecado via deps."""
+    agent = Agent(
+        model,
+        deps_type=CopyGenDeps,
+        output_type=MobileCopyOutput,
+        instructions=(
+            "Você é especialista em copywriting para dropshipping mobile-first (93% mobile). "
+            "Obedeça as regras detalhadas nas instruções dinâmicas. "
+            "Sem clichês ('incrível', 'revolucionário'). CTA claro."
+        ),
+    )
+
+    @agent.instructions
+    def inject_framework_rules(ctx: RunContext[CopyGenDeps]) -> str:
+        return ctx.deps.system_rules
+
+    return agent
+
 
 class AdGeneratorService:
-    """Serviço de geração de anúncios com múltiplas IAs"""
-    
+    """Geração de anúncios com Pydantic AI (Groq + Google Gemini), saída validada."""
+
     def __init__(self, gemini_api_key: str = None, groq_api_key: str = None):
-        # Inicializar Gemini
         self.gemini_api_key = gemini_api_key or os.getenv("GEMINI_API_KEY")
-        if self.gemini_api_key:
-            genai.configure(api_key=self.gemini_api_key)
-            self.gemini_model = genai.GenerativeModel('gemini-pro')
-        
-        # Inicializar Groq
         self.groq_api_key = groq_api_key or os.getenv("GROQ_API_KEY")
-        if self.groq_api_key:
-            self.groq_client = Groq(api_key=self.groq_api_key)
-        
-        # Estratégia preferencial (pode ser dinâmica)
-        self.preferred_ai = "groq" if self.groq_api_key else "gemini"
-    
-    def generate_copy(self, 
-                     product_name: str, 
-                     step: int, 
-                     sin: str, 
-                     region: str = "LATAM",
-                     ai_provider: str = None) -> Dict[str, str]:
-        """
-        Gera copy usando o provider especificado ou preferência
-        
-        Args:
-            product_name: Nome do produto
-            step: Passo do framework
-            sin: Pecado capital
-            region: Região alvo
-            ai_provider: "gemini", "groq" ou None (auto)
-        """
-        
-        provider = ai_provider or self.preferred_ai
-        
-        if provider == "groq" and self.groq_api_key:
-            return self._generate_with_groq(product_name, step, sin, region)
-        elif provider == "gemini" and self.gemini_api_key:
-            return self._generate_with_gemini(product_name, step, sin, region)
-        else:
-            # Fallback se provider preferido não estiver disponível
-            if provider == "groq":
-                return self._generate_with_gemini(product_name, step, sin, region)
-            else:
-                return self._generate_with_groq(product_name, step, sin, region)
-    
-    def generate_multiple_variations(self, 
-                                   product_name: str, 
-                                   step: int, 
-                                   sin: str,
-                                   count: int = 3,
-                                   ai_provider: str = None) -> List[Dict[str, str]]:
-        """Gera múltiplas variações para A/B testing"""
-        
-        provider = ai_provider or self.preferred_ai
-        
-        if provider == "groq" and self.groq_api_key:
-            return self._generate_variations_groq(product_name, step, sin, count)
-        else:
-            return self._generate_variations_gemini(product_name, step, sin, count)
-    
-    def _generate_with_groq(self, product_name: str, step: int, sin: str, region: str) -> Dict[str, str]:
-        """Geração usando Groq API"""
-        
-        system_prompt = """
-        Você é um especialista em copywriting para dropshipping de alta performance.
-        
-        REGRAS ESSENCIAIS:
-        1. Mobile-first: máximo 40 chars no título, 125 no corpo
-        2. Use gatilhos psicológicos dos 7 pecados capitais
-        3. Linguagem direta, sem clichês
-        4. Foque em desejo inconsciente e status
-        5. Sempre inclua CTA claro
-        
-        Retorne SEMPRE em formato JSON com:
-        {
-            "headline_mobile": "título curto",
-            "body_text": "texto principal", 
-            "cta_text": "chamada para ação"
-        }
-        """
-        
-        user_prompt = f"""
-        PRODUTO: {product_name}
-        PASSO: {step}
-        GATILHO: {sin}
-        REGIÃO: {region}
-        
-        Gere copy otimizada para celular.
-        """
-        
-        try:
-            response = self.groq_client.chat.completions.create(
-                model="llama3-8b-8192",  # Modelo rápido
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                temperature=0.7,
-                max_tokens=200,
-                response_format={"type": "json_object"}
+        self._gemini_model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+        self._groq_model_name = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
+
+        self._agent_groq: Any = None
+        self._agent_google: Any = None
+
+        if Agent is None:
+            print(
+                "Pacote 'pydantic-ai' não instalado. Rode: pip install pydantic-ai"
             )
-            
-            content = response.choices[0].message.content
-            result = json.loads(content)
-            
-            return {
-                "headline_mobile": result.get("headline_mobile", ""),
-                "body_text": result.get("body_text", ""),
-                "cta_text": result.get("cta_text", "")
-            }
-            
-        except Exception as e:
-            print(f"Erro Groq: {e}")
-            return self._fallback_copy(product_name, sin)
-    
-    def _generate_with_gemini(self, product_name: str, step: int, sin: str, region: str) -> Dict[str, str]:
-        """Geração usando Gemini API (fallback original)"""
-        
-        system_prompt = """
-        Aja como um mestre em Psicologia de Consumo e Sedução.
-        Seu objetivo é gerar desejo inconsciente para produtos de dropshipping.
-        
-        REGRAS DE OURO:
-        1. 93% Mobile: Use frases curtas, impacto visual imediato
-        2. Desqualificação: Não implore pela venda
-        3. Cold Reading: Fale das dores como se conhecesse o usuário
-        4. Sem clichês: Nada de 'descubra', 'incrível'
-        
-        Formato JSON:
-        {
-            "headline_mobile": "...",
-            "body_text": "...",
-            "cta_text": "..."
+        else:
+            if self.groq_api_key:
+                try:
+                    from pydantic_ai.models.groq import GroqModel
+                    from pydantic_ai.providers.groq import GroqProvider
+
+                    gq = GroqModel(
+                        self._groq_model_name,
+                        provider=GroqProvider(api_key=self.groq_api_key),
+                    )
+                    self._agent_groq = _build_copy_agent(gq)
+                except Exception as e:
+                    print(f"Groq (Pydantic AI) indisponível: {e}")
+
+            if self.gemini_api_key:
+                try:
+                    from pydantic_ai.models.google import GoogleModel
+                    from pydantic_ai.providers.google import GoogleProvider
+
+                    prov = GoogleProvider(api_key=self.gemini_api_key)
+                    gm = GoogleModel(self._gemini_model_name, provider=prov)
+                    self._agent_google = _build_copy_agent(gm)
+                except Exception as e:
+                    print(f"Gemini (Pydantic AI) indisponível: {e}")
+
+        self.preferred_ai = "groq" if self._agent_groq else "gemini"
+
+    @staticmethod
+    def infer_primary_sins(product_name: str, aliexpress_url: str = "") -> List[str]:
+        text = f"{product_name} {aliexpress_url}".lower()
+        prioritized: List[str] = []
+
+        automation_kw = (
+            "autom", "automa", "smart", "robot", "robô", "wifi", "wi-fi",
+            "alexa", "google home", "vácuo", "vacuo", "sensor", "programá",
+            "programa", "timer", "wireless", "carregador sem fio", "limpador",
+            "aspirador", "mop", "self-cleaning", "iot", "hub ", "plug inteligente",
+        )
+        security_kw = (
+            "segur", "prote", "alarm", "câmera", "camera", "cctv", "trava",
+            "antifurto", "defesa", "tactical", "colete", "lanterna tática",
+            "gravador", "rastreador", "gps veicular", "cadeado",
+        )
+        gula_kw = (
+            "food", "snack", "kit ", "pack", "combo", "café", "cafe", "wine",
+            "bebida", "garrafa", "suplement", "whey", "protein", "cozinha",
+            "comida", "lanche", "chocolate", "tempero", "condimento", "bulk",
+        )
+
+        if any(k in text for k in automation_kw):
+            prioritized.append("PREGUICA")
+        if any(k in text for k in security_kw):
+            prioritized.append("IRA")
+        if any(k in text for k in gula_kw):
+            prioritized.append("GULA")
+
+        rest = [s for s in EmotionalSins.GATILHOS.keys() if s not in prioritized]
+        return prioritized + rest
+
+    @staticmethod
+    def _sin_tone_instruction(sin: str) -> str:
+        extra = {
+            "IRA": (
+                'Use tom de "Basta!" e "Pare de ser enganado". '
+                "Foque na solução definitiva e na proteção contra frustração."
+            ),
+            "GULA": (
+                "Use adjetivos que remetam a volume, transbordamento e satisfação completa; "
+                "combos e abundância sem culpa."
+            ),
+            "PREGUICA": (
+                'Foque em "aperte um botão e esqueça". '
+                "Prometa o fim do trabalho braçal, conforto extremo e ganho de tempo."
+            ),
         }
-        """
-        
-        prompt = f"""
-        {system_prompt}
-        
-        PRODUTO: {product_name}
-        PASSO: {step}
-        GATILHO: {sin}
-        REGIÃO: {region}
-        """
-        
-        try:
-            response = self.gemini_model.generate_content(prompt)
-            return eval(response.text)  # Simplificado para MVP
-        except Exception as e:
-            print(f"Erro Gemini: {e}")
+        return extra.get(sin, "")
+
+    def _build_system_rules(self, sin: str, style: str = "performance") -> str:
+        base_perf = """
+REGRAS ESSENCIAIS:
+1. Mobile-first: título curto (mirar ≤40 caracteres), corpo mirar ≤125 caracteres.
+2. Gatilhos dos 7 pecados capitais quando aplicável.
+3. Linguagem direta, sem clichês.
+4. CTA claro.
+
+INSTRUÇÕES POR GATILHO (quando for o gatilho da rodada):
+- IRA: tom "Basta!" e "Pare de ser enganado"; solução definitiva.
+- GULA: volume, transbordamento, satisfação completa.
+- PREGUICA: "aperte um botão e esqueça"; fim do trabalho braçal.
+"""
+        base_psych = """
+REGRAS DE OURO:
+1. 93% mobile: frases curtas, impacto imediato.
+2. Não implorar pela venda.
+3. Cold reading das dores.
+4. Sem 'descubra', 'incrível'.
+
+INSTRUÇÕES POR GATILHO:
+- IRA: "Basta!" / "Pare de ser enganado"; solução definitiva.
+- GULA: volume, transbordamento, satisfação completa.
+- PREGUICA: um botão e pronto; fim do esforço manual.
+"""
+        base = base_perf if style == "performance" else base_psych
+        tone = self._sin_tone_instruction(sin)
+        gatilho_desc = EmotionalSins.GATILHOS.get(sin, "")
+        if tone:
+            return f"{base}\nGATILHO ATUAL ({sin}): {gatilho_desc}\nREFORÇO DE TOM: {tone}"
+        return f"{base}\nGATILHO ATUAL ({sin}): {gatilho_desc}"
+
+    def _build_user_prompt(
+        self,
+        product_name: str,
+        step: int,
+        sin: str,
+        region: str,
+        primary_sins: List[str],
+    ) -> str:
+        top = ", ".join(primary_sins[:3])
+        return f"""
+PRODUTO: {product_name}
+PASSO DO FRAMEWORK (Impulse): {step}
+GATILHO DESTA VARIAÇÃO: {sin}
+REGIÃO: {region}
+
+PECADOS PRIORITÁRIOS PARA ESTE PRODUTO (mais aderentes primeiro): {", ".join(primary_sins)}
+Destaque especial se este gatilho ({sin}) estiver entre os três primeiros: {top}
+
+Gere uma única variante de copy otimizada para celular.
+"""
+
+    def _run_agent(
+        self,
+        agent: Any,
+        *,
+        system_rules: str,
+        user_prompt: str,
+        product_name: str,
+        sin: str,
+    ) -> Dict[str, str]:
+        if agent is None:
             return self._fallback_copy(product_name, sin)
-    
-    def _generate_variations_groq(self, product_name: str, step: int, sin: str, count: int) -> List[Dict[str, str]]:
-        """Variações usando Groq (mais rápido e barato)"""
-        
-        variations = []
-        
+        try:
+            deps = CopyGenDeps(system_rules=system_rules)
+            result = agent.run_sync(user_prompt, deps=deps)
+            return result.output.model_dump()
+        except Exception as e:
+            print(f"Erro Pydantic AI: {e}")
+            return self._fallback_copy(product_name, sin)
+
+    def generate_copy(
+        self,
+        product_name: str,
+        step: int,
+        sin: str,
+        region: str = "LATAM",
+        ai_provider: str = None,
+        aliexpress_url: str = "",
+        primary_sins: Optional[List[str]] = None,
+    ) -> Dict[str, str]:
+        provider = ai_provider or self.preferred_ai
+        pri = primary_sins if primary_sins is not None else self.infer_primary_sins(
+            product_name, aliexpress_url
+        )
+
+        use_groq_first = provider == "groq" and self._agent_groq
+        use_gem_first = provider == "gemini" and self._agent_google
+
+        if use_groq_first:
+            rules = self._build_system_rules(sin, "performance")
+            up = self._build_user_prompt(product_name, step, sin, region, pri)
+            return self._run_agent(
+                self._agent_groq,
+                system_rules=rules,
+                user_prompt=up,
+                product_name=product_name,
+                sin=sin,
+            )
+        if use_gem_first:
+            rules = self._build_system_rules(sin, "psych")
+            up = self._build_user_prompt(product_name, step, sin, region, pri)
+            return self._run_agent(
+                self._agent_google,
+                system_rules=rules,
+                user_prompt=up,
+                product_name=product_name,
+                sin=sin,
+            )
+        if provider == "groq" and self._agent_google:
+            rules = self._build_system_rules(sin, "psych")
+            up = self._build_user_prompt(product_name, step, sin, region, pri)
+            return self._run_agent(
+                self._agent_google,
+                system_rules=rules,
+                user_prompt=up,
+                product_name=product_name,
+                sin=sin,
+            )
+        if self._agent_groq:
+            rules = self._build_system_rules(sin, "performance")
+            up = self._build_user_prompt(product_name, step, sin, region, pri)
+            return self._run_agent(
+                self._agent_groq,
+                system_rules=rules,
+                user_prompt=up,
+                product_name=product_name,
+                sin=sin,
+            )
+        if self._agent_google:
+            rules = self._build_system_rules(sin, "psych")
+            up = self._build_user_prompt(product_name, step, sin, region, pri)
+            return self._run_agent(
+                self._agent_google,
+                system_rules=rules,
+                user_prompt=up,
+                product_name=product_name,
+                sin=sin,
+            )
+        return self._fallback_copy(product_name, sin)
+
+    def generate_multiple_variations(
+        self,
+        product_name: str,
+        step: int,
+        sin: str,
+        count: int = 3,
+        ai_provider: str = None,
+    ) -> List[Dict[str, Any]]:
+        provider = ai_provider or self.preferred_ai
+        pri = self.infer_primary_sins(product_name, "")
+        variations: List[Dict[str, str]] = []
+
+        agent = None
+        style = "performance"
+        if provider == "groq" and self._agent_groq:
+            agent = self._agent_groq
+        elif self._agent_google:
+            agent = self._agent_google
+            style = "psych"
+        elif self._agent_groq:
+            agent = self._agent_groq
+
+        if agent is None:
+            return [self._fallback_copy(product_name, sin) for _ in range(count)]
+
+        rules = self._build_system_rules(sin, style)
         for i in range(count):
-            try:
-                response = self.groq_client.chat.completions.create(
-                    model="llama3-8b-8192",
-                    messages=[
-                        {"role": "system", "content": "Copy expert para dropshipping. Retorne JSON com headline_mobile, body_text, cta_text."},
-                        {"role": "user", "content": f"Variação {i+1} para {product_name} com gatilho {sin}"}
-                    ],
-                    temperature=0.8,
-                    max_tokens=150,
-                    response_format={"type": "json_object"}
-                )
-                
-                content = response.choices[0].message.content
-                result = json.loads(content)
-                
-                variations.append({
-                    "headline_mobile": result.get("headline_mobile", ""),
-                    "body_text": result.get("body_text", ""),
-                    "cta_text": result.get("cta_text", ""),
-                    "variation": i+1,
-                    "ai_provider": "groq"
-                })
-                
-            except Exception as e:
-                print(f"Erro variação Groq {i+1}: {e}")
-                variations.append(self._fallback_copy(product_name, sin))
-        
+            user_prompt = f"""
+{self._build_user_prompt(product_name, step, sin, "LATAM", pri)}
+Variação {i + 1} de {count}: seja criativa e distinta das anteriores.
+"""
+            out = self._run_agent(
+                agent,
+                system_rules=rules,
+                user_prompt=user_prompt,
+                product_name=product_name,
+                sin=sin,
+            )
+            out = {**out, "variation": i + 1, "ai_provider": provider}
+            variations.append(out)
         return variations
-    
-    def _generate_variations_gemini(self, product_name: str, step: int, sin: str, count: int) -> List[Dict[str, str]]:
-        """Variações usando Gemini"""
-        
-        variations = []
-        
-        for i in range(count):
-            try:
-                prompt = f"""
-                Gere variação {i+1} de copy para {product_name}.
-                Gatilho: {sin}
-                Formato JSON: headline_mobile, body_text, cta_text
-                """
-                
-                response = self.gemini_model.generate_content(prompt)
-                result = eval(response.text)
-                
-                variations.append({
-                    **result,
-                    "variation": i+1,
-                    "ai_provider": "gemini"
-                })
-                
-            except Exception as e:
-                print(f"Erro variação Gemini {i+1}: {e}")
-                variations.append(self._fallback_copy(product_name, sin))
-        
-        return variations
-    
+
     def _fallback_copy(self, product_name: str, sin: str) -> Dict[str, str]:
-        """Copy de fallback"""
         fallbacks = {
             "LUXURIA": {
                 "headline_mobile": "Luxo Exclusivo",
                 "body_text": f"{product_name} para quem exige o melhor",
-                "cta_text": "Garantir Agora"
+                "cta_text": "Garantir Agora",
             },
             "INVEJA": {
                 "headline_mobile": "Acesso VIP",
                 "body_text": f"Enquanto eles esperam, você tem {product_name}",
-                "cta_text": "Ser Exclusivo"
+                "cta_text": "Ser Exclusivo",
             },
             "SOBERBA": {
                 "headline_mobile": "Nível Superior",
                 "body_text": f"{product_name} não é para qualquer um",
-                "cta_text": "Provar Seu Valor"
+                "cta_text": "Provar Seu Valor",
             },
             "AVAREZA": {
                 "headline_mobile": "Oportunidade Única",
                 "body_text": f"{product_name} com preço exclusivo",
-                "cta_text": "Aproveitar Agora"
-            }
+                "cta_text": "Aproveitar Agora",
+            },
+            "IRA": {
+                "headline_mobile": "Basta de Problemas",
+                "body_text": f"Pare de ser enganado. {product_name} é a solução definitiva.",
+                "cta_text": "Proteger Agora",
+            },
+            "GULA": {
+                "headline_mobile": "Satisfação Total",
+                "body_text": f"{product_name}: abundância e prazer em cada uso.",
+                "cta_text": "Quero Esse Kit",
+            },
+            "PREGUICA": {
+                "headline_mobile": "Um Toque e Pronto",
+                "body_text": f"{product_name} faz o trabalho por você. Esqueça o esforço.",
+                "cta_text": "Automatizar Já",
+            },
         }
-        
-        return fallbacks.get(sin, {
-            "headline_mobile": "Premium Exclusivo",
-            "body_text": f"Produto exclusivo: {product_name}",
-            "cta_text": "Comprar Agora"
-        })
-    
-    def get_ai_status(self) -> Dict[str, bool]:
-        """Verifica quais APIs estão disponíveis"""
+        return fallbacks.get(
+            sin,
+            {
+                "headline_mobile": "Premium Exclusivo",
+                "body_text": f"Produto exclusivo: {product_name}",
+                "cta_text": "Comprar Agora",
+            },
+        )
+
+    def get_ai_status(self) -> Dict[str, Any]:
         return {
-            "gemini": bool(self.gemini_api_key),
-            "groq": bool(self.groq_api_key),
-            "preferred": self.preferred_ai
+            "framework": "pydantic_ai",
+            "gemini": bool(self._agent_google),
+            "groq": bool(self._agent_groq),
+            "preferred": self.preferred_ai,
+            "gemini_model": self._gemini_model_name if self._agent_google else None,
+            "groq_model": self._groq_model_name if self._agent_groq else None,
         }

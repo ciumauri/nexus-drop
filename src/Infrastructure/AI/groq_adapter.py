@@ -1,4 +1,3 @@
-from groq import Groq
 from typing import Dict, Any, List
 import os
 import json
@@ -10,7 +9,12 @@ class GroqAdapter:
         self.api_key = api_key or os.getenv("GROQ_API_KEY")
         if not self.api_key:
             raise ValueError("GROQ_API_KEY não configurada")
-        
+        try:
+            from groq import Groq
+        except ImportError as e:
+            raise ImportError(
+                "Instale o pacote groq: pip install groq (ou pydantic-ai, que o inclui)."
+            ) from e
         self.client = Groq(api_key=self.api_key)
         
         # Modelos disponíveis Groq (escolha baseada no uso)

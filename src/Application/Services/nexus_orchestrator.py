@@ -43,20 +43,29 @@ class NexusOrchestrator:
             "EUR": product.calculate_price(eur_rate, 0.10, 0.16, 0.40)   # Amazon EU
         }
         
-        # 3. Gerar copies para diferentes gatilhos
+        # 3. Ordenar pecados por aderência ao produto (eficiência de foco na IA)
+        url = product_data.get("aliexpress_url", "") or ""
+        primary_sins = self.ad_generator.infer_primary_sins(product.name, url)
+
+        # 4. Gerar copies: 7 gatilhos × 4 passos principais = até 28 variações
         copies = {}
-        for sin in EmotionalSins.GATILHOS.keys():
-            for step in [1, 3, 6, 10]:  # Passos principais
+        for sin in primary_sins:
+            for step in [1, 3, 6, 10]:
                 copy = self.ad_generator.generate_copy(
-                    product.name, step, sin, "LATAM"
+                    product.name,
+                    step,
+                    sin,
+                    "LATAM",
+                    aliexpress_url=url,
+                    primary_sins=primary_sins,
                 )
                 copies[f"{sin}_{step}"] = copy
-        
-        # 4. Gerar prompts de imagem
+
+        # 5. Prompts de imagem por gatilho (mesma ordem de prioridade)
         image_prompts = {}
-        for sin in EmotionalSins.GATILHOS.keys():
+        for sin in primary_sins:
             image_prompts[sin] = self.visual_factory.generate_prompt(product.name, sin)
-        
+
         return {
             "product": {
                 "name": product.name,
@@ -68,6 +77,7 @@ class NexusOrchestrator:
             "strategy": {
                 "framework": "ImpulseFramework",
                 "target_mobile": True,
-                "emotional_triggers": list(EmotionalSins.GATILHOS.keys())
+                "emotional_triggers": list(EmotionalSins.GATILHOS.keys()),
+                "primary_sins_ordered": primary_sins,
             }
         }
