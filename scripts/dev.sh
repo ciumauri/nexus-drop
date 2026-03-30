@@ -41,7 +41,7 @@ echo "API secundária (opcional, perfil dev — segunda instância): http://loca
 echo ""
 echo "📊 Documentação: ${API_URL}/docs"
 echo "🔍 Health Check: ${API_URL}/health"
-echo "🗄️  Postgres: Supabase — runtime DATABASE_URL (pooler 6543); migrações: DATABASE_DIRECT_URL (direct 5432)"
+echo "🗄️  Postgres: Supabase — runtime pooler transação 6543; migrações: DATABASE_DIRECT_URL (pooler sessão 5432 ou direct se IPv6 OK)"
 echo "🔴 Redis Commander: http://localhost:9081  (idem)"
 echo ""
 echo "📜 Logs API:  ${DC[*]} -f docker-compose.yml -f docker-compose.dev.yml logs -f api"
