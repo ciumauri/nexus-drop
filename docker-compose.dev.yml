@@ -9,11 +9,28 @@ services:
       - /app/__pycache__
     command: >
       sh -c "printf '\n✅ Serviços iniciados em modo desenvolvimento\nWeb: %s\nAPI: %s\n\n' \"$$NEXUS_BANNER_WEB_URL\" \"$$NEXUS_BANNER_API_URL\" && alembic upgrade head && exec uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
+    # Incluir DATABASE_URL e resto da API: este ficheiro substitui `environment` da base
+    # (sem DATABASE_URL o Alembic usa localhost:5432 do alembic.ini e falha no container).
     environment:
       - DEBUG=true
       - LOG_LEVEL=debug
       - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
       - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - MELI_CLIENT_ID=${MELI_CLIENT_ID}
+      - MELI_CLIENT_SECRET=${MELI_CLIENT_SECRET}
+      - MELI_ACCESS_TOKEN=${MELI_ACCESS_TOKEN}
+      - AMAZON_REFRESH_TOKEN=${AMAZON_REFRESH_TOKEN}
+      - AMAZON_LWA_APP_ID=${AMAZON_LWA_APP_ID}
+      - AMAZON_LWA_CLIENT_SECRET=${AMAZON_LWA_CLIENT_SECRET}
+      - AMAZON_AWS_ACCESS_KEY=${AMAZON_AWS_ACCESS_KEY}
+      - AMAZON_AWS_SECRET_KEY=${AMAZON_AWS_SECRET_KEY}
+      - AMAZON_ROLE_ARN=${AMAZON_ROLE_ARN}
+      - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
+      - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
     ports:
       - "${API_HOST_PORT:-9000}:8000"
     depends_on:

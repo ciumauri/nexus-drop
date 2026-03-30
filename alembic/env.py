@@ -8,7 +8,7 @@ import sys
 # Add the src directory to the Python path
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from src.Infrastructure.Persistence.database import Base
+from src.Infrastructure.Persistence.database import Base, DATABASE_URL
 from src.Infrastructure.Persistence.models import Product, Campaign, Publication, ExchangeRate, ApiKey
 
 # this is the Alembic Config object, which provides
@@ -31,8 +31,8 @@ target_metadata = Base.metadata
 
 
 def get_url():
-    # Override the URL from environment if available
-    return os.getenv("DATABASE_URL", config.get_main_option("sqlalchemy.url"))
+    """Mesma URI que a app (`database.py`); evita fallback silencioso para localhost do .ini."""
+    return DATABASE_URL
 
 
 def run_migrations_offline() -> None:
