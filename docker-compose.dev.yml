@@ -9,14 +9,15 @@ services:
       - /app/__pycache__
     command: >
       sh -c "printf '\n✅ Serviços iniciados em modo desenvolvimento\nWeb: %s\nAPI: %s\n\n' \"$$NEXUS_BANNER_WEB_URL\" \"$$NEXUS_BANNER_API_URL\" && alembic upgrade head && exec uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload --timeout-keep-alive 300"
-    # Incluir DATABASE_URL e resto da API: este ficheiro substitui `environment` da base
-    # (sem DATABASE_URL o Alembic usa localhost:5432 do alembic.ini e falha no container).
+    # Incluir DATABASE_* e resto da API: este ficheiro substitui `environment` da base.
+    # Alembic usa DATABASE_DIRECT_URL (5432) se definida; senão DATABASE_URL.
     environment:
       - DEBUG=true
       - LOG_LEVEL=debug
       - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
       - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
       - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_DIRECT_URL=${DATABASE_DIRECT_URL:-}
       - REDIS_URL=redis://redis:6379/0
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GROQ_API_KEY=${GROQ_API_KEY}

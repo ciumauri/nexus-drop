@@ -8,7 +8,7 @@ import sys
 # Add the src directory to the Python path
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'src'))
 
-from src.Infrastructure.Persistence.database import Base, DATABASE_URL
+from src.Infrastructure.Persistence.database import Base, _normalize_database_url
 from src.Infrastructure.Persistence.models import Product, Campaign, Publication, ExchangeRate, ApiKey
 
 # this is the Alembic Config object, which provides
@@ -31,8 +31,13 @@ target_metadata = Base.metadata
 
 
 def get_url():
-    """Mesma URI que a app (`database.py`); evita fallback silencioso para localhost do .ini."""
-    return DATABASE_URL
+    """Migrações: DATABASE_DIRECT_URL (5432) se existir; senão DATABASE_URL. Evita pooler com Alembic."""
+    raw = (os.getenv("DATABASE_DIRECT_URL") or os.getenv("DATABASE_URL") or "").strip()
+    if not raw:
+        raise RuntimeError(
+            "Defina DATABASE_DIRECT_URL ou DATABASE_URL para o Alembic (ver .env.example)."
+        )
+    return _normalize_database_url(raw)
 
 
 def run_migrations_offline() -> None:
