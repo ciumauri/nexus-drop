@@ -88,23 +88,6 @@ class CampaignRepository:
             Campaign.status == "ready"
         ).all()
 
-    def get_latest_with_product(self) -> Optional[Tuple[Campaign, Product]]:
-        campaign = (
-            self.db.query(Campaign)
-            .order_by(Campaign.created_at.desc())
-            .first()
-        )
-        if campaign is None:
-            return None
-        product = (
-            self.db.query(Product)
-            .filter(Product.id == campaign.product_id)
-            .first()
-        )
-        if product is None:
-            return None
-        return campaign, product
-
     def list_latest_with_product(
         self, *, user_id: Optional[str] = None, skip: int = 0, limit: int = 50
     ) -> List[Tuple[Campaign, Product]]:

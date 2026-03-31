@@ -69,7 +69,7 @@ class CampaignResponse(BaseModel):
     )
     persisted_at: Optional[str] = Field(
         default=None,
-        description="ISO timestamp da última campanha salva (GET /campaign/latest)",
+        description="ISO timestamp quando devolvido por endpoints que expõem persistência",
     )
 
 class CampaignListItem(BaseModel):
@@ -267,41 +267,6 @@ def _extract_campaign_id(strategy: Any) -> Optional[int]:
         return None
     cid = ca.get("campaign_id")
     return int(cid) if isinstance(cid, int) else None
-
-
-@app.get("/campaign/latest", response_model=CampaignResponse)
-def get_latest_campaign():
-    """Última campanha persistida (PostgreSQL). Mesmo formato de /campaign/generate."""
-    from src.Infrastructure.Persistence.database import SessionLocal
-    from src.Infrastructure.Persistence.repositories import CampaignRepository
-
-    db = SessionLocal()
-    try:
-        cr = CampaignRepository(db)
-        row = cr.get_latest_with_product()
-        if row is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Nenhuma campanha salva no banco ainda.",
-            )
-        campaign, product = row
-        ts = campaign.updated_at or campaign.created_at
-        persisted_at = ts.isoformat() if ts is not None else None
-        return CampaignResponse(
-            product={
-                "name": product.name,
-                "cost_usd": product.cost_usd,
-                "prices": product.prices or {},
-                "aliexpress_url": product.aliexpress_url,
-            },
-            copies=campaign.copies or {},
-            image_prompts=campaign.image_prompts or {},
-            strategy=campaign.strategy_config or {},
-            campaign_id=campaign.id,
-            persisted_at=persisted_at,
-        )
-    finally:
-        db.close()
 
 
 @app.get("/campaign/by-id/{campaign_id}", response_model=CampaignResponse)

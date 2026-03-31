@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -153,7 +152,6 @@ export function CampaignNewPage() {
   const [selectedCopyKeyBySin, setSelectedCopyKeyBySin] = useState<
     Partial<Record<NexusSin, string>>
   >({});
-  const qc = useQueryClient();
   const mut = useCampaignGenerate();
   const [userId, setUserId] = useState<string | null>(null);
 
@@ -264,19 +262,12 @@ export function CampaignNewPage() {
           <div className="flex flex-wrap gap-2 items-center">
             <Button
               onClick={() =>
-                mut.mutate(
-                  {
-                    name: name || "Produto",
-                    cost_usd: parseFloat(cost) || 0,
-                    aliexpress_url: url || "https://example.com",
-                    user_id: userId ?? undefined,
-                  },
-                  {
-                    onSuccess: (data) => {
-                      qc.setQueryData(["campaign", "latest"], data);
-                    },
-                  }
-                )
+                mut.mutate({
+                  name: name || "Produto",
+                  cost_usd: parseFloat(cost) || 0,
+                  aliexpress_url: url || "https://example.com",
+                  user_id: userId ?? undefined,
+                })
               }
               disabled={mut.isPending || (Boolean(getSupabaseBrowser()) && !userId)}
             >
