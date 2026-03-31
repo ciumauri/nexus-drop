@@ -106,6 +106,8 @@ curl -X POST http://localhost:9000/campaign/generate \
   }'
 ```
 
+Com **validação JWT ativa** na API (`SUPABASE_JWT_SECRET` e/ou URL do projeto para JWKS), **`Authorization: Bearer <access_token>` é obrigatório** em `POST /campaign/generate`, **incluindo** pedidos só de pré-visualização com `"persist": false` (evita abuso não autenticado do motor de IA).
+
 ### Gerar em lote (vários produtos já persistidos)
 
 Até 30 `product_ids` por pedido. Gera **uma campanha nova** por produto (reutiliza a linha em `products`).  

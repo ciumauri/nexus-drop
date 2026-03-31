@@ -97,7 +97,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 | ID | Task | Notas |
 |----|------|--------|
-| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Em progresso:** Bearer obrigatório com `SUPABASE_JWT_SECRET` (HS256) **ou** URL do projeto (JWKS); rotas tenant-aware incluem bulk, listagens, by-id, generate, publish, `GET /tenant/summary`. Dev sem JWT só se ambos ausentes. Próximo: scripts/integrações sem token. |
+| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Concluído (escopo tenant):** Bearer obrigatório com secret HS256 **ou** URL do projeto (JWKS) em listagens, bulk, by-id, **generate** (incl. `persist: false`), **publish**, `GET /tenant/summary`; `user_id` opcional mas deve coincidir com o token. **Modo dev:** sem secret nem URL do projeto, só `user_id` no body/query. **Não coberto aqui (backlog):** endurecer `POST /exchange/seed`; scripts/CI em prod com Bearer. |
 | SEC-2 | Completar SQL `profiles` + `integrations` no Supabase e políticas RLS | [`nexus_saas.sql`](./supabase/nexus_saas.sql) |
 | SEC-3 | Dashboard: gráfico de **lucro/margem real** (quando houver dados de vendas) | Depende de integração marketplace |
 

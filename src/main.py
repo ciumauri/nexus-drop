@@ -232,7 +232,8 @@ def generate_campaign(
     try:
         jwt_enforced = is_supabase_jwt_enforced()
         payload = request.model_dump(exclude_none=True)
-        if jwt_enforced and (request.persist or request.user_id):
+        # Com JWT ativo: sempre autenticar (evita abuso de LLM com persist=false sem token).
+        if jwt_enforced:
             payload["user_id"] = resolve_user_id_optional_jwt(
                 authorization, request.user_id
             )
@@ -261,6 +262,8 @@ def generate_campaign(
             campaign_id=campaign_id,
             persisted_at=None,
         )
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -397,9 +400,10 @@ def publish_campaign(
 ):
     """Publica campanha nos marketplaces configurados"""
     try:
-        uid = request.user_id
-        if is_supabase_jwt_enforced() and request.user_id:
+        if is_supabase_jwt_enforced():
             uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+        else:
+            uid = request.user_id
         if request.auto_publish:
             # Publicação assíncrona
             background_tasks.add_task(
@@ -461,6 +465,8 @@ def publish_campaign(
                 total_published=len(results),
                 success_rate=success_rate
             )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
