@@ -43,14 +43,20 @@ function TabSinPanel({
   hasCampaignResult,
   variants,
   primarySin,
+  selectedKey,
+  onSelectKey,
 }: {
   sin: NexusSin;
   productName: string;
   hasCampaignResult: boolean;
   variants: CopyVariant[];
   primarySin: string | null;
+  selectedKey: string | null;
+  onSelectKey: (key: string) => void;
 }) {
-  const preview = variants[0];
+  const preview =
+    (selectedKey ? variants.find((v) => v.key === selectedKey) : undefined) ??
+    variants[0];
   const isPrimaryTab = primarySin === sin;
 
   return (
@@ -83,12 +89,29 @@ function TabSinPanel({
             variants.map((v) => (
               <div
                 key={v.key}
-                className="space-y-2 rounded-lg border border-border/80 bg-muted/30 p-3"
+                role="button"
+                tabIndex={0}
+                aria-pressed={v.key === preview?.key}
+                onClick={() => onSelectKey(v.key)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") onSelectKey(v.key);
+                }}
+                className={[
+                  "space-y-2 rounded-lg border p-3 outline-none transition-colors",
+                  v.key === preview?.key
+                    ? "border-primary/50 bg-primary/5 ring-1 ring-primary/30"
+                    : "border-border/80 bg-muted/30 hover:bg-muted/40",
+                ].join(" ")}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-mono text-muted-foreground">
                     {v.key}
                   </span>
+                  {v.key === preview?.key ? (
+                    <Badge variant="secondary" className="font-normal">
+                      Selecionado
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="text-sm font-semibold leading-snug">
                   {v.headline_mobile}
@@ -127,6 +150,9 @@ export function CampaignNewPage() {
   const [selectedSin, setSelectedSin] = useState<NexusSin | null>(null);
   const [activeTab, setActiveTab] = useState<string>(NEXUS_SINS[0]);
   const [activePromptTab, setActivePromptTab] = useState<string>(NEXUS_SINS[0]);
+  const [selectedCopyKeyBySin, setSelectedCopyKeyBySin] = useState<
+    Partial<Record<NexusSin, string>>
+  >({});
   const hydratedCampaignId = useRef<number | null>(null);
   const qc = useQueryClient();
   const latestQ = useLatestCampaign();
@@ -153,6 +179,28 @@ export function CampaignNewPage() {
 
   const productName =
     payload?.product?.name?.trim() || name.trim() || "Produto";
+
+  // Quando muda a resposta, garante uma seleção por pecado (default: primeira variante).
+  useEffect(() => {
+    if (!payload?.copies) return;
+    setSelectedCopyKeyBySin((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const sin of NEXUS_SINS) {
+        const vars = getCopyVariantsForSin(payload.copies, sin);
+        if (vars.length === 0) continue;
+        const current = next[sin];
+        const stillExists = current
+          ? vars.some((v) => v.key === current)
+          : false;
+        if (!current || !stillExists) {
+          next[sin] = vars[0].key;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [payload?.copies]);
 
   useEffect(() => {
     const src = latestQ.data;
@@ -405,6 +453,10 @@ export function CampaignNewPage() {
               variants={getCopyVariantsForSin(payload?.copies, s)}
               primarySin={
                 payload?.strategy?.cognitive_arbitrage?.pecado_primario ?? null
+              }
+              selectedKey={selectedCopyKeyBySin[s] ?? null}
+              onSelectKey={(key) =>
+                setSelectedCopyKeyBySin((prev) => ({ ...prev, [s]: key }))
               }
             />
           </TabsContent>
