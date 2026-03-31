@@ -121,6 +121,12 @@ class BulkCampaignResponse(BaseModel):
     ok: int
 
 
+class TenantSummaryResponse(BaseModel):
+    campaign_count: int
+    product_count: int
+    publication_count: int
+
+
 # Inicialização dos serviços
 orchestrator = NexusOrchestrator(
     gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui"),
@@ -177,6 +183,45 @@ def read_root():
             "shopee": shopee_adapter is not None
         }
     }
+
+
+@app.get("/tenant/summary", response_model=TenantSummaryResponse)
+def tenant_summary(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Contagens por utilizador (campanhas, produtos, publicações persistidas)."""
+    from sqlalchemy import func as sa_func
+
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.models import Campaign, Product, Publication
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        cc = (
+            db.query(sa_func.count(Campaign.id))
+            .filter(Campaign.user_id == uid)
+            .scalar()
+        ) or 0
+        pc = (
+            db.query(sa_func.count(Product.id))
+            .filter(Product.user_id == uid)
+            .scalar()
+        ) or 0
+        pubc = (
+            db.query(sa_func.count(Publication.id))
+            .filter(Publication.user_id == uid)
+            .scalar()
+        ) or 0
+        return TenantSummaryResponse(
+            campaign_count=int(cc),
+            product_count=int(pc),
+            publication_count=int(pubc),
+        )
+    finally:
+        db.close()
+
 
 @app.post("/campaign/generate", response_model=CampaignResponse)
 def generate_campaign(
