@@ -27,3 +27,6 @@ create policy "activity_logs_select_own"
 -- create policy "activity_logs_insert_own" ...
 
 comment on table public.activity_logs is 'Eventos de automação Nexus (bulk publish, margin guard, IA) para feed Realtime.';
+
+-- Realtime (Dashboard): Supabase Studio → Database → Publications → replica public.activity_logs
+-- ou SQL: alter publication supabase_realtime add table public.activity_logs;

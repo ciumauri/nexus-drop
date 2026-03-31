@@ -67,6 +67,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 4 — Transparência: log de atividade + Realtime
 
+**Implementação baseline no repositório:** inserção via REST com `SUPABASE_SERVICE_ROLE_KEY` em `src/Infrastructure/External/supabase_activity_log.py` (eventos após `POST /campaign/generate` e publicação síncrona); front com `useNexusRealtime`, `ActivityFeed` no dashboard. Falta: validar JWT no FastAPI; política de `insert` apenas se algum fluxo escrever com anon; fila/bulk a registar no mesmo log.
+
 ### Base de dados (Supabase)
 
 | ID | Task | Notas |

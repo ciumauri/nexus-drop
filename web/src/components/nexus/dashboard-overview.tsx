@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -10,6 +11,9 @@ import {
 } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { getSupabaseBrowser, isSupabaseConfigured } from "@/lib/supabase/client";
+import { useNexusRealtime } from "@/hooks/use-nexus-realtime";
+import { ActivityFeed } from "@/components/nexus/activity-feed";
 
 const chartData = [
   { m: "Jan", v: 1200 },
@@ -27,6 +31,24 @@ const recent = [
 ];
 
 export function DashboardOverview() {
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const { logs, error } = useNexusRealtime(userId);
+
+  useEffect(() => {
+    const sb = getSupabaseBrowser();
+    if (!isSupabaseConfigured() || !sb) {
+      queueMicrotask(() => setUserId(null));
+      return;
+    }
+    void sb.auth.getSession().then(({ data }) => {
+      queueMicrotask(() => setUserId(data.session?.user.id ?? null));
+    });
+    const { data: sub } = sb.auth.onAuthStateChange((_e, session) => {
+      queueMicrotask(() => setUserId(session?.user.id ?? null));
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
   return (
     <div className="space-y-6">
       <div>
@@ -91,6 +113,24 @@ export function DashboardOverview() {
               />
             </AreaChart>
           </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Atividade recente</CardTitle>
+          <CardDescription>
+            Geração e publicação (Supabase). Realtime opcional na tabela activity_logs.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {userId === undefined ? (
+            <p className="text-sm text-muted-foreground">A carregar…</p>
+          ) : !userId ? (
+            <p className="text-sm text-muted-foreground">Inicie sessão para ver o feed.</p>
+          ) : (
+            <ActivityFeed logs={logs} error={error} />
+          )}
         </CardContent>
       </Card>
 

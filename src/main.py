@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from src.Application.Services.nexus_orchestrator import NexusOrchestrator
+from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Application.UseCases.publish_campaign_usecase import PublishCampaignUseCase, CampaignData, PublishResult
 from src.Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter
 from src.Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter
@@ -132,12 +133,27 @@ def generate_campaign(request: ProductRequest):
     """Gera campanha completa para dropshipping global"""
     try:
         campaign = orchestrator.generate_campaign(request.model_dump())
+        campaign_id = _extract_campaign_id(campaign.get("strategy"))
+        if request.user_id:
+            ca = (campaign.get("strategy") or {}).get("cognitive_arbitrage") or {}
+            pecado = ca.get("pecado_primario")
+            pname = (campaign.get("product") or {}).get("name") or "Produto"
+            log_nexus_activity(
+                request.user_id,
+                f"Campanha gerada: {pname}",
+                "success",
+                {
+                    "sin": pecado,
+                    "campaign_id": campaign_id,
+                    "source": "campaign/generate",
+                },
+            )
         return CampaignResponse(
             product=campaign["product"],
             copies=campaign["copies"],
             image_prompts=campaign["image_prompts"],
             strategy=campaign["strategy"],
-            campaign_id=_extract_campaign_id(campaign.get("strategy")),
+            campaign_id=campaign_id,
             persisted_at=None,
         )
     except Exception as e:
@@ -300,6 +316,18 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
                 except Exception as e:
                     print(f"Persistência de publicações ignorada: {e}")
             
+            if request.user_id and results:
+                ok_n = sum(1 for r in results if r.success)
+                log_nexus_activity(
+                    request.user_id,
+                    f"Publicação em marketplaces: {ok_n}/{len(results)} com sucesso",
+                    "success" if ok_n == len(results) else "warning",
+                    {
+                        "campaign_id": request.campaign_id,
+                        "source": "campaign/publish",
+                        "marketplaces": [r.marketplace for r in results],
+                    },
+                )
             return PublishResponse(
                 results=results,
                 total_published=len(results),
@@ -370,7 +398,12 @@ def health_check():
             "api": "operational",
             "gemini": "configured" if os.getenv("GEMINI_API_KEY") else "missing",
             "redis": "configured" if os.getenv("REDIS_URL") else "missing",
-            "database": "configured" if os.getenv("DATABASE_URL") else "missing"
+            "database": "configured" if os.getenv("DATABASE_URL") else "missing",
+            "activity_logs": (
+                "configured"
+                if (os.getenv("SUPABASE_SERVICE_ROLE_KEY") and (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL")))
+                else "optional_missing"
+            ),
         }
     }
 
