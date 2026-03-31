@@ -133,10 +133,6 @@ curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
 curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
   "http://localhost:9000/campaign/by-id/123?user_id=UUID"
 
-# Última campanha só do utilizador (não confundir com o antigo GET /campaign/latest global)
-curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
-  "http://localhost:9000/campaign/me/latest?user_id=UUID"
-
 # Produtos do utilizador
 curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
   "http://localhost:9000/product/list?user_id=UUID&limit=100"

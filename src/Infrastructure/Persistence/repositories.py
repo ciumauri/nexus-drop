@@ -88,18 +88,6 @@ class CampaignRepository:
             Campaign.status == "ready"
         ).all()
 
-    def get_latest_with_product_for_user(
-        self, user_id: str
-    ) -> Optional[Tuple[Campaign, Product]]:
-        """Última campanha do utilizador (por created_at), com produto associado."""
-        return (
-            self.db.query(Campaign, Product)
-            .join(Product, Product.id == Campaign.product_id)
-            .filter(Campaign.user_id == user_id)
-            .order_by(Campaign.created_at.desc())
-            .first()
-        )
-
     def list_latest_with_product(
         self, *, user_id: Optional[str] = None, skip: int = 0, limit: int = 50
     ) -> List[Tuple[Campaign, Product]]:
