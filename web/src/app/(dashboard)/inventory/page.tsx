@@ -26,7 +26,8 @@ export default function Page() {
   useEffect(() => {
     const supabase = getSupabaseBrowser();
     if (!supabase) {
-      setUserId(null);
+      // Evita setState síncrono no body do effect (lint).
+      queueMicrotask(() => setUserId(null));
       return;
     }
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -40,22 +41,11 @@ export default function Page() {
 
   useEffect(() => {
     let cancelled = false;
-    // limpar erro só quando iniciamos um fetch de verdade (evita lint "setState no effect" síncrono)
-    if (userId === undefined) {
-      // sessão ainda a carregar → manter loading (não mostrar 0)
-      setData(null);
-      return () => {
-        cancelled = true;
-      };
-    }
-    if (!userId) {
-      setData([]);
-      return () => {
-        cancelled = true;
-      };
-    }
+    // Só faz fetch quando já sabemos o utilizador.
+    if (!userId) return () => void (cancelled = true);
 
-    setError(null);
+    // Evita setState síncrono no body do effect (lint).
+    queueMicrotask(() => setError(null));
     fetch(`/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(await r.text());
@@ -92,7 +82,7 @@ export default function Page() {
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             Inventário
-            {data ? (
+            {data && userId ? (
               <Badge variant="secondary" className="font-normal">
                 {rows.length}
               </Badge>
@@ -100,14 +90,24 @@ export default function Page() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {!data ? (
+          {userId === undefined ? (
             <div className="space-y-2">
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
             </div>
+          ) : !userId ? (
+            <p className="text-sm text-muted-foreground">
+              Inicia sessão para ver os teus produtos.
+            </p>
           ) : error ? (
             <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+          ) : !data ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Nenhum produto encontrado ainda.
