@@ -1,6 +1,6 @@
 """add user_id to products and publications
 
-Revision ID: 004_add_user_id_products_publications
+Revision ID: 004_user_ids
 Revises: 003_add_campaign_user_id
 Create Date: 2026-03-31
 """
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = "004_add_user_id_products_publications"
+revision = "004_user_ids"
 down_revision = "003_add_campaign_user_id"
 branch_labels = None
 depends_on = None
