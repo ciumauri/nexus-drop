@@ -188,6 +188,38 @@ def get_latest_campaign():
     finally:
         db.close()
 
+
+@app.get("/campaign/by-id/{campaign_id}", response_model=CampaignResponse)
+def get_campaign_by_id(campaign_id: int, user_id: str):
+    """Carrega campanha específica do utilizador (PostgreSQL)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        row = cr.get_by_id_with_product(campaign_id=campaign_id, user_id=user_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+        campaign, product = row
+        ts = campaign.updated_at or campaign.created_at
+        persisted_at = ts.isoformat() if ts is not None else None
+        return CampaignResponse(
+            product={
+                "name": product.name,
+                "cost_usd": product.cost_usd,
+                "prices": product.prices or {},
+                "aliexpress_url": product.aliexpress_url,
+            },
+            copies=campaign.copies or {},
+            image_prompts=campaign.image_prompts or {},
+            strategy=campaign.strategy_config or {},
+            campaign_id=campaign.id,
+            persisted_at=persisted_at,
+        )
+    finally:
+        db.close()
+
 @app.get("/campaign/list", response_model=List[CampaignListItem])
 def list_campaigns(user_id: str, skip: int = 0, limit: int = 50):
     """Lista campanhas persistidas (mais recentes primeiro) do utilizador."""

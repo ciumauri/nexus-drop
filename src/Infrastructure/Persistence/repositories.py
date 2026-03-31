@@ -58,6 +58,19 @@ class CampaignRepository:
     
     def get_by_id(self, campaign_id: int) -> Optional[Campaign]:
         return self.db.query(Campaign).filter(Campaign.id == campaign_id).first()
+
+    def get_by_id_with_product(
+        self, *, campaign_id: int, user_id: Optional[str] = None
+    ) -> Optional[Tuple[Campaign, Product]]:
+        q = (
+            self.db.query(Campaign, Product)
+            .join(Product, Product.id == Campaign.product_id)
+            .filter(Campaign.id == campaign_id)
+        )
+        if user_id:
+            q = q.filter(Campaign.user_id == user_id)
+        row = q.first()
+        return row
     
     def get_by_product_id(self, product_id: int) -> List[Campaign]:
         return self.db.query(Campaign).filter(Campaign.product_id == product_id).all()

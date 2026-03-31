@@ -130,7 +130,7 @@ export default function CampaignsPage() {
                 return (
                   <Link
                     key={c.campaign_id}
-                    href="/campaigns/new"
+                    href={`/campaigns/${c.campaign_id}`}
                     className="block rounded-lg border border-border/80 bg-muted/20 p-3 hover:bg-muted/30"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">

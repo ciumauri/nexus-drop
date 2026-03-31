@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,6 @@ import { SinSelector } from "@/components/nexus/sin-selector";
 import { MobilePreview } from "@/components/nexus/mobile-preview";
 import { NEXUS_SINS, type NexusSin } from "@/components/nexus/sins";
 import { useCampaignGenerate } from "@/hooks/use-campaign-generate";
-import { useLatestCampaign } from "@/hooks/use-latest-campaign";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import {
   getCopyVariantsForSin,
@@ -154,9 +153,7 @@ export function CampaignNewPage() {
   const [selectedCopyKeyBySin, setSelectedCopyKeyBySin] = useState<
     Partial<Record<NexusSin, string>>
   >({});
-  const hydratedCampaignId = useRef<number | null>(null);
   const qc = useQueryClient();
-  const latestQ = useLatestCampaign();
   const mut = useCampaignGenerate();
   const [userId, setUserId] = useState<string | null>(null);
 
@@ -172,10 +169,7 @@ export function CampaignNewPage() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const effectiveRaw =
-    (mut.data as CampaignGenerateResponse | undefined) ??
-    latestQ.data ??
-    null;
+  const effectiveRaw = (mut.data as CampaignGenerateResponse | undefined) ?? null;
   const payload = narrowCampaignResponse(effectiveRaw);
   const hasCampaignResult =
     payload !== null &&
@@ -188,8 +182,6 @@ export function CampaignNewPage() {
   const stored = effectiveRaw as CampaignGenerateResponse | null;
   const campaignId = stored?.campaign_id;
   const persistedAt = stored?.persisted_at;
-  const loadedFromDatabase =
-    hasCampaignResult && Boolean(latestQ.data) && !mut.data && !mut.isPending;
 
   const productName =
     payload?.product?.name?.trim() || name.trim() || "Produto";
@@ -216,21 +208,6 @@ export function CampaignNewPage() {
     });
   }, [payload?.copies]);
 
-  useEffect(() => {
-    const src = latestQ.data;
-    if (!src?.product || mut.data) return;
-    const id = src.campaign_id;
-    if (id === undefined || id === null) return;
-    if (hydratedCampaignId.current === id) return;
-    hydratedCampaignId.current = id;
-    const p = src.product;
-    if (typeof p.name === "string") setName(p.name);
-    if (typeof p.cost_usd === "number") setCost(String(p.cost_usd));
-    if (typeof p.aliexpress_url === "string" && p.aliexpress_url) {
-      setUrl(p.aliexpress_url);
-    }
-  }, [latestQ.data, mut.data]);
-
   return (
     <div className="space-y-8 max-w-6xl">
       <div>
@@ -238,22 +215,6 @@ export function CampaignNewPage() {
         <p className="text-sm text-muted-foreground">
           URL do AliExpress, processamento na API FastAPI, abas por pecado capital.
         </p>
-        {loadedFromDatabase && campaignId !== undefined ? (
-          <p className="text-xs text-muted-foreground mt-2 flex flex-wrap items-center gap-2">
-            <Badge variant="secondary" className="font-normal">
-              Campanha #{campaignId} (banco de dados)
-            </Badge>
-            {persistedAt ? (
-              <span>
-                Persistida em{" "}
-                {new Date(persistedAt).toLocaleString("pt-BR", {
-                  dateStyle: "short",
-                  timeStyle: "short",
-                })}
-              </span>
-            ) : null}
-          </p>
-        ) : null}
         {mut.isSuccess && campaignId !== undefined ? (
           <p className="text-xs text-muted-foreground mt-2">
             Campanha #{campaignId} gravada no PostgreSQL após a geração.
@@ -331,7 +292,7 @@ export function CampaignNewPage() {
         </CardContent>
       </Card>
 
-      {mut.isPending || latestQ.isLoading ? (
+      {mut.isPending ? (
         <div className="space-y-3">
           <Skeleton className="h-10 w-full max-w-md" />
           <Skeleton className="h-48 w-full" />
