@@ -106,6 +106,20 @@ curl -X POST http://localhost:9000/campaign/generate \
   }'
 ```
 
+### Gerar em lote (vários produtos já persistidos)
+
+Até 30 `product_ids` por pedido. Gera **uma campanha nova** por produto (reutiliza a linha em `products`).  
+Se **`SUPABASE_JWT_SECRET`** estiver definido na API, envie o access token do Supabase:
+
+```bash
+curl -X POST http://localhost:9000/campaign/bulk \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer SEU_ACCESS_TOKEN_SUPABASE" \
+  -d '{"product_ids":[1,2,3],"target_markets":["MELI"],"publish":false}'
+```
+
+Sem JWT no servidor (só desenvolvimento): inclua `"user_id":"uuid-do-supabase-auth-user"` no JSON.
+
 ### Listar / carregar campanhas e produtos (por utilizador)
 
 ```bash

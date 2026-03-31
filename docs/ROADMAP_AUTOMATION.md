@@ -97,7 +97,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 | ID | Task | Notas |
 |----|------|--------|
-| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | Ver `docs/SAAS.md` |
+| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Parcial:** `POST /campaign/bulk` com `SUPABASE_JWT_SECRET` (Legacy Secret, HS256). Estender ao resto dos endpoints. |
 | SEC-2 | Completar SQL `profiles` + `integrations` no Supabase e políticas RLS | [`nexus_saas.sql`](./supabase/nexus_saas.sql) |
 | SEC-3 | Dashboard: gráfico de **lucro/margem real** (quando houver dados de vendas) | Depende de integração marketplace |
 
