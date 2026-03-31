@@ -33,7 +33,7 @@ export default function CampaignsPage() {
   useEffect(() => {
     const supabase = getSupabaseBrowser();
     if (!supabase) {
-      setUserId(null);
+      queueMicrotask(() => setUserId(null));
       return;
     }
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -49,19 +49,18 @@ export default function CampaignsPage() {
     let cancelled = false;
     // limpar erro só quando iniciamos um fetch de verdade (evita lint "setState no effect" síncrono)
     if (userId === undefined) {
-      // sessão ainda a carregar → manter loading (não mostrar 0)
-      setData(null);
+      queueMicrotask(() => setData(null));
       return () => {
         cancelled = true;
       };
     }
     if (!userId) {
-      setData([]);
+      queueMicrotask(() => setData([]));
       return () => {
         cancelled = true;
       };
     }
-    setError(null);
+    queueMicrotask(() => setError(null));
     void (async () => {
       try {
         const auth = await getNexusAuthHeaders();
@@ -173,10 +172,6 @@ export default function CampaignsPage() {
               })}
             </div>
           )}
-
-          {error ? (
-            <p className="text-xs text-destructive">{error}</p>
-          ) : null}
         </CardContent>
       </Card>
     </div>

@@ -305,6 +305,46 @@ def get_campaign_by_id(
     finally:
         db.close()
 
+
+@app.get("/campaign/me/latest", response_model=CampaignResponse)
+def get_my_latest_campaign(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Última campanha persistida **deste** utilizador (filtrada por user_id + JWT)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        row = cr.get_latest_with_product_for_user(uid)
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Nenhuma campanha salva para este utilizador.",
+            )
+        campaign, product = row
+        ts = campaign.updated_at or campaign.created_at
+        persisted_at = ts.isoformat() if ts is not None else None
+        return CampaignResponse(
+            product={
+                "name": product.name,
+                "cost_usd": product.cost_usd,
+                "prices": product.prices or {},
+                "aliexpress_url": product.aliexpress_url,
+            },
+            copies=campaign.copies or {},
+            image_prompts=campaign.image_prompts or {},
+            strategy=campaign.strategy_config or {},
+            campaign_id=campaign.id,
+            persisted_at=persisted_at,
+        )
+    finally:
+        db.close()
+
+
 @app.get("/campaign/list", response_model=List[CampaignListItem])
 def list_campaigns(
     authorization: Annotated[Optional[str], Header()] = None,
