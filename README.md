@@ -122,6 +122,17 @@ curl -X POST http://localhost:9000/campaign/bulk \
 
 Sem JWT no servidor (só desenvolvimento): inclua `"user_id":"uuid-do-supabase-auth-user"` no JSON.
 
+### Publicar em lote (campanhas já persistidas)
+
+Até 30 `campaign_ids` por pedido. Reutiliza `copies` e produto ligado; requer adaptadores (ex. Meli) configurados na API.
+
+```bash
+curl -X POST http://localhost:9000/campaign/publish/bulk \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer SEU_ACCESS_TOKEN_SUPABASE" \
+  -d '{"campaign_ids":[10,11],"target_markets":["MELI"]}'
+```
+
 ### Listar / carregar campanhas e produtos (por utilizador)
 
 Com validação JWT ativa — **`SUPABASE_JWT_SECRET`** (HS256) e/ou **`SUPABASE_URL`** / **`NEXT_PUBLIC_SUPABASE_URL`** (JWKS com JWT Signing Keys) — envie **`Authorization: Bearer <access_token>`**. O query **`user_id`** é opcional mas, se enviado, deve coincidir com o `sub` do token.

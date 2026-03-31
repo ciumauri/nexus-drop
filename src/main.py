@@ -127,6 +127,34 @@ class TenantSummaryResponse(BaseModel):
     publication_count: int
 
 
+class BulkPublishCampaignRequest(BaseModel):
+    campaign_ids: List[int] = Field(
+        ...,
+        min_length=1,
+        max_length=BULK_MAX_ITEMS,
+        description="IDs em campaigns (do utilizador)",
+    )
+    target_markets: List[str] = Field(default=["MELI"])
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Obrigatório só se JWT não estiver configurado na API",
+    )
+
+
+class BulkPublishItemResponse(BaseModel):
+    campaign_id: int
+    success: bool = False
+    error: Optional[str] = None
+    marketplaces_attempted: int = 0
+    marketplaces_ok: int = 0
+
+
+class BulkPublishCampaignResponse(BaseModel):
+    results: List[BulkPublishItemResponse]
+    total: int
+    ok: int
+
+
 # Inicialização dos serviços
 orchestrator = NexusOrchestrator(
     gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui"),
@@ -469,6 +497,110 @@ def publish_campaign(
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/campaign/publish/bulk", response_model=BulkPublishCampaignResponse)
+def publish_campaign_bulk(
+    request: BulkPublishCampaignRequest,
+    authorization: Annotated[Optional[str], Header()] = None,
+):
+    """Publica várias campanhas persistidas (dono), na ordem dos IDs (deduplicados)."""
+    from src.Application.Services.bulk_campaign_service import (
+        campaign_orm_to_publish_data,
+        _persist_publications,
+    )
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+    ids = list(dict.fromkeys(request.campaign_ids))
+    if len(ids) > BULK_MAX_ITEMS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"No máximo {BULK_MAX_ITEMS} campanhas por pedido.",
+        )
+
+    out: List[BulkPublishItemResponse] = []
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        for cid in ids:
+            row = cr.get_by_id_with_product(campaign_id=cid, user_id=uid)
+            if row is None:
+                out.append(
+                    BulkPublishItemResponse(
+                        campaign_id=cid,
+                        success=False,
+                        error="Campanha não encontrada.",
+                    )
+                )
+                continue
+            campaign, product = row
+            try:
+                pdata = campaign_orm_to_publish_data(
+                    campaign, product, request.target_markets
+                )
+                pub_results = publish_usecase.execute(pdata)
+            except Exception as e:
+                out.append(
+                    BulkPublishItemResponse(
+                        campaign_id=cid,
+                        success=False,
+                        error=str(e),
+                    )
+                )
+                continue
+            attempted = len(pub_results)
+            ok_n = sum(1 for r in pub_results if r.success)
+            if attempted == 0:
+                out.append(
+                    BulkPublishItemResponse(
+                        campaign_id=cid,
+                        success=False,
+                        error="Nenhum marketplace configurado para os mercados pedidos.",
+                    )
+                )
+                continue
+            try:
+                _persist_publications(uid, cid, pub_results)
+            except Exception:
+                pass
+            errs = [
+                f"{r.marketplace}: {r.error or 'erro'}"
+                for r in pub_results
+                if not r.success
+            ]
+            err_msg = "; ".join(errs)[:500] if errs else None
+            out.append(
+                BulkPublishItemResponse(
+                    campaign_id=cid,
+                    success=(ok_n == attempted),
+                    error=err_msg,
+                    marketplaces_attempted=attempted,
+                    marketplaces_ok=ok_n,
+                )
+            )
+    finally:
+        db.close()
+
+    ok_count = sum(1 for r in out if r.success)
+    failed = [r for r in out if not r.success]
+    log_nexus_activity(
+        uid,
+        f"Publicação em lote: {ok_count}/{len(out)} campanhas OK",
+        "success" if ok_count == len(out) and out else "warning",
+        {
+            "source": "campaign/publish/bulk",
+            "total": len(out),
+            "ok_count": ok_count,
+            "failed": [
+                {"campaign_id": r.campaign_id, "error": (r.error or "")[:300]}
+                for r in failed[:25]
+            ],
+        },
+    )
+
+    return BulkPublishCampaignResponse(results=out, total=len(out), ok=ok_count)
 
 
 @app.get("/product/list")

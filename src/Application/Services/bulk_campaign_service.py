@@ -11,6 +11,7 @@ from src.Application.UseCases.publish_campaign_usecase import (
 )
 from src.Application.Services.nexus_orchestrator import NexusOrchestrator
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
+from src.Infrastructure.Persistence.models import Campaign, Product
 
 
 BULK_MAX_ITEMS = 30
@@ -43,6 +44,24 @@ def _extract_campaign_id(strategy: Any) -> Optional[int]:
         return None
     cid = ca.get("campaign_id")
     return int(cid) if isinstance(cid, int) else None
+
+
+def campaign_orm_to_publish_data(
+    campaign: Campaign,
+    product: Product,
+    target_markets: List[str],
+) -> CampaignData:
+    """Monta `CampaignData` a partir de linhas persistidas (campaign + product)."""
+    cdict: Dict[str, Any] = {
+        "product": {
+            "name": product.name,
+            "cost_usd": product.cost_usd,
+            "prices": product.prices or {},
+            "aliexpress_url": product.aliexpress_url,
+        },
+        "copies": campaign.copies or {},
+    }
+    return _campaign_dict_to_publish_data(cdict, target_markets)
 
 
 def _campaign_dict_to_publish_data(
