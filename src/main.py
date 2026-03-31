@@ -127,6 +127,17 @@ class TenantSummaryResponse(BaseModel):
     publication_count: int
 
 
+class DailyMetricPoint(BaseModel):
+    date: str
+    campaigns_created: int
+    publications_created: int
+
+
+class TenantDailyMetricsResponse(BaseModel):
+    days: int
+    series: List[DailyMetricPoint]
+
+
 class BulkPublishCampaignRequest(BaseModel):
     campaign_ids: List[int] = Field(
         ...,
@@ -247,6 +258,66 @@ def tenant_summary(
             product_count=int(pc),
             publication_count=int(pubc),
         )
+    finally:
+        db.close()
+
+
+@app.get("/tenant/metrics/daily", response_model=TenantDailyMetricsResponse)
+def tenant_metrics_daily(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+    days: int = 14,
+):
+    """Série diária (PostgreSQL): campanhas e publicações criadas por `created_at`, últimos N dias."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import Date, cast, func as sa_func
+
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.models import Campaign, Publication
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    n = min(max(int(days), 1), 90)
+    end = datetime.now(timezone.utc).date()
+    start = end - timedelta(days=n - 1)
+
+    db = SessionLocal()
+    try:
+        day_c = cast(Campaign.created_at, Date)
+        rows_c = (
+            db.query(day_c, sa_func.count(Campaign.id))
+            .filter(Campaign.user_id == uid)
+            .filter(day_c >= start)
+            .filter(day_c <= end)
+            .group_by(day_c)
+            .all()
+        )
+        cmap = {r[0]: int(r[1]) for r in rows_c if r[0] is not None}
+
+        day_p = cast(Publication.created_at, Date)
+        rows_p = (
+            db.query(day_p, sa_func.count(Publication.id))
+            .filter(Publication.user_id == uid)
+            .filter(day_p >= start)
+            .filter(day_p <= end)
+            .group_by(day_p)
+            .all()
+        )
+        pmap = {r[0]: int(r[1]) for r in rows_p if r[0] is not None}
+
+        series: List[DailyMetricPoint] = []
+        cur = start
+        while cur <= end:
+            series.append(
+                DailyMetricPoint(
+                    date=cur.isoformat(),
+                    campaigns_created=cmap.get(cur, 0),
+                    publications_created=pmap.get(cur, 0),
+                )
+            )
+            cur += timedelta(days=1)
+
+        return TenantDailyMetricsResponse(days=n, series=series)
     finally:
         db.close()
 

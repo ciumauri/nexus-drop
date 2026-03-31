@@ -1,7 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,13 +41,46 @@ type CampaignListItem = {
   };
 };
 
+type TenantDailyMetrics = {
+  days: number;
+  series: {
+    date: string;
+    campaigns_created: number;
+    publications_created: number;
+  }[];
+};
+
+type ChartRow = {
+  label: string;
+  campanhas: number;
+  publicacoes: number;
+};
+
+function formatDayLabel(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+}
+
 export function DashboardOverview() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [summary, setSummary] = useState<TenantSummary | null>(null);
   const [recent, setRecent] = useState<CampaignListItem[] | null>(null);
+  const [dailyMetrics, setDailyMetrics] = useState<TenantDailyMetrics | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const { logs, error } = useNexusRealtime(userId);
   const showStatsSkeleton = Boolean(userId && summary === null && !statsError);
+  const showChartSkeleton = Boolean(userId && dailyMetrics === null && !statsError);
+
+  const chartData = useMemo((): ChartRow[] => {
+    const s = dailyMetrics?.series;
+    if (!s?.length) return [];
+    return s.map((p) => ({
+      label: formatDayLabel(p.date),
+      campanhas: p.campaigns_created,
+      publicacoes: p.publications_created,
+    }));
+  }, [dailyMetrics]);
 
   useEffect(() => {
     const sb = getSupabaseBrowser();
@@ -60,6 +103,7 @@ export function DashboardOverview() {
       queueMicrotask(() => {
         setSummary(null);
         setRecent(null);
+        setDailyMetrics(null);
       });
       return () => {
         cancelled = true;
@@ -69,6 +113,7 @@ export function DashboardOverview() {
       queueMicrotask(() => {
         setSummary(null);
         setRecent([]);
+        setDailyMetrics(null);
         setStatsError(null);
       });
       return () => {
@@ -79,26 +124,32 @@ export function DashboardOverview() {
       setStatsError(null);
       setSummary(null);
       setRecent(null);
+      setDailyMetrics(null);
     });
     void (async () => {
       try {
         const auth = await getNexusAuthHeaders();
         const q = `user_id=${encodeURIComponent(userId)}`;
-        const [sRes, cRes] = await Promise.all([
+        const [sRes, cRes, mRes] = await Promise.all([
           fetch(`/api/nexus/tenant/summary?${q}`, { headers: { ...auth } }),
           fetch(`/api/nexus/campaign/list?limit=5&${q}`, { headers: { ...auth } }),
+          fetch(`/api/nexus/tenant/metrics/daily?days=14&${q}`, { headers: { ...auth } }),
         ]);
         if (!sRes.ok) throw new Error(await sRes.text());
         if (!cRes.ok) throw new Error(await cRes.text());
+        if (!mRes.ok) throw new Error(await mRes.text());
         const sJson = (await sRes.json()) as TenantSummary;
         const cJson = (await cRes.json()) as CampaignListItem[];
+        const mJson = (await mRes.json()) as TenantDailyMetrics;
         if (cancelled) return;
         setSummary(sJson);
         setRecent(Array.isArray(cJson) ? cJson : []);
+        setDailyMetrics(mJson?.series ? mJson : null);
       } catch (e) {
         if (cancelled) return;
         setSummary(null);
         setRecent([]);
+        setDailyMetrics(null);
         setStatsError(e instanceof Error ? e.message : "Erro ao carregar resumo.");
       }
     })();
@@ -112,7 +163,7 @@ export function DashboardOverview() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
         <p className="text-sm text-muted-foreground">
-          Resumo da tua conta (PostgreSQL via API). Gráficos de série quando houver métricas agregadas.
+          Resumo da tua conta (PostgreSQL via API). Gráfico: campanhas e publicações criadas por dia (últimos 14 dias).
         </p>
       </div>
 
@@ -161,15 +212,68 @@ export function DashboardOverview() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Volume de arbitragem</CardTitle>
+          <CardTitle>Actividade por dia</CardTitle>
           <CardDescription>
-            Ainda sem série temporal agregada — os números em cima vêm das contagens por tenant.
+            Contagens por <code className="text-xs">created_at</code> em PostgreSQL (timezone UTC no servidor).
           </CardDescription>
         </CardHeader>
-        <CardContent className="min-h-[120px] flex items-center justify-center rounded-md border border-dashed border-border/70 bg-muted/20">
-          <p className="text-sm text-muted-foreground text-center px-4">
-            Quando existirem métricas por dia (vendas, anúncios), o gráfico será alimentado aqui.
-          </p>
+        <CardContent className="h-[260px] pl-0">
+          {showChartSkeleton ? (
+            <Skeleton className="mx-auto h-full max-w-full rounded-md" />
+          ) : statsError ? (
+            <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border/70 bg-muted/20">
+              <p className="text-sm text-muted-foreground px-4 text-center">
+                Série indisponível (ver mensagem acima).
+              </p>
+            </div>
+          ) : chartData.length === 0 ? (
+            <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border/70 bg-muted/20">
+              <p className="text-sm text-muted-foreground px-4 text-center">Sem dados para o período.</p>
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="fillCamp" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="oklch(0.65 0.18 260)" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="oklch(0.65 0.18 260)" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="fillPub" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="oklch(0.72 0.14 145)" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="oklch(0.72 0.14 145)" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.35 0 0 / 0.35)" vertical={false} />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} interval="preserveStartEnd" />
+                <YAxis allowDecimals={false} width={32} tickLine={false} axisLine={false} fontSize={11} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 8,
+                    border: "1px solid oklch(0.3 0 0)",
+                    background: "oklch(0.2 0 0)",
+                  }}
+                  labelFormatter={(label) => (label != null ? `Dia ${label}` : "")}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Area
+                  type="monotone"
+                  name="Campanhas criadas"
+                  dataKey="campanhas"
+                  stroke="oklch(0.62 0.2 260)"
+                  fill="url(#fillCamp)"
+                  strokeWidth={2}
+                />
+                <Area
+                  type="monotone"
+                  name="Publicações criadas"
+                  dataKey="publicacoes"
+                  stroke="oklch(0.68 0.16 145)"
+                  fill="url(#fillPub)"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
         </CardContent>
       </Card>
 

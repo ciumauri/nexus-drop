@@ -142,6 +142,10 @@ Com validação JWT ativa — **`SUPABASE_JWT_SECRET`** (HS256) e/ou **`SUPABASE
 curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
   "http://localhost:9000/tenant/summary?user_id=UUID"
 
+# Série diária (campanhas e publicações criadas por dia; days=1..90, defeito 14)
+curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
+  "http://localhost:9000/tenant/metrics/daily?user_id=UUID&days=14"
+
 # Campanhas do utilizador
 curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
   "http://localhost:9000/campaign/list?user_id=UUID&limit=50"
