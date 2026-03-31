@@ -26,7 +26,8 @@ type CampaignListItem = {
 export default function CampaignsPage() {
   const [data, setData] = useState<CampaignListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
+  // undefined = carregando sessão; null = sem sessão
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -45,13 +46,21 @@ export default function CampaignsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setError(null);
+    // limpar erro só quando iniciamos um fetch de verdade (evita lint "setState no effect" síncrono)
+    if (userId === undefined) {
+      // sessão ainda a carregar → manter loading (não mostrar 0)
+      setData(null);
+      return () => {
+        cancelled = true;
+      };
+    }
     if (!userId) {
       setData([]);
       return () => {
         cancelled = true;
       };
     }
+    setError(null);
     fetch(`/api/nexus/campaign/list?limit=50&user_id=${encodeURIComponent(userId)}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(await r.text());
