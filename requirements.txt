@@ -17,3 +17,4 @@ python-amazon-sp-api>=2.1.8
 celery==5.3.4
 jinja2==3.1.2
 pytest==8.3.5
+PyJWT==2.10.1

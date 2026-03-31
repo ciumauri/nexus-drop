@@ -14,8 +14,8 @@ services:
     environment:
       - DEBUG=true
       - LOG_LEVEL=debug
-      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
-      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
+      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:${WEB_HOST_PORT:-3010}}
+      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-${NEXT_PUBLIC_API_URL:-http://localhost:${API_HOST_PORT:-9000}}}
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_DIRECT_URL=${DATABASE_DIRECT_URL:-}
       - REDIS_URL=redis://redis:6379/0
@@ -32,9 +32,9 @@ services:
       - AMAZON_ROLE_ARN=${AMAZON_ROLE_ARN}
       - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
       - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
-      - SUPABASE_URL=${SUPABASE_URL:-}
-      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-}
+      - SUPABASE_URL=${SUPABASE_URL:-${NEXT_PUBLIC_SUPABASE_URL:-}}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET:-}
     ports:
       - "${API_HOST_PORT:-9000}:8000"
     depends_on:
@@ -55,7 +55,7 @@ services:
     command: >
       sh -c "if [ ! -f node_modules/.package-lock.json ] || ! cmp -s package-lock.json node_modules/.package-lock.json; then npm ci; fi; exec npx next dev --hostname 0.0.0.0 --port 3000"
     environment:
-      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:9000}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:${API_HOST_PORT:-9000}}
       # Proxy Next /api/nexus → FastAPI (rede Docker; nome do serviço compose)
       - NEXUS_API_INTERNAL_URL=${NEXUS_API_INTERNAL_URL:-http://api:8000}
       - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-}

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 
@@ -22,6 +23,9 @@ export default function Page() {
   const [error, setError] = useState<string | null>(null);
   // undefined = carregando sessão; null = sem sessão
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -68,6 +72,57 @@ export default function Page() {
 
   const rows = useMemo(() => data ?? [], [data]);
 
+  const toggleSelected = useCallback((id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selectAll = useCallback(() => {
+    setSelected(new Set(rows.map((r) => r.product_id)));
+  }, [rows]);
+
+  const clearSelection = useCallback(() => setSelected(new Set()), []);
+
+  const runBulkGenerate = useCallback(async () => {
+    if (!userId || selected.size === 0) return;
+    setBulkLoading(true);
+    setBulkMessage(null);
+    try {
+      const supabase = getSupabaseBrowser();
+      let accessToken: string | undefined;
+      if (supabase) {
+        const { data } = await supabase.auth.getSession();
+        accessToken = data.session?.access_token;
+      }
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const body: Record<string, unknown> = {
+        product_ids: Array.from(selected),
+        target_markets: ["MELI"],
+        publish: false,
+      };
+      if (!accessToken) body.user_id = userId;
+      const res = await fetch("/api/nexus/campaign/bulk", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text || res.statusText);
+      const json = JSON.parse(text) as { ok: number; total: number; results: { success: boolean; product_id: number; campaign_id?: number; error?: string }[] };
+      setBulkMessage(`${json.ok}/${json.total} campanhas geradas.`);
+      if (json.ok > 0) clearSelection();
+    } catch (e) {
+      setBulkMessage(e instanceof Error ? e.message : "Erro no lote.");
+    } finally {
+      setBulkLoading(false);
+    }
+  }, [userId, selected, clearSelection]);
+
   return (
     <div className="space-y-4">
       <div>
@@ -75,7 +130,7 @@ export default function Page() {
           Meus produtos
         </h1>
         <p className="text-sm text-muted-foreground">
-          Produtos gerados a partir das campanhas.
+          Produtos gerados a partir das campanhas. Selecione vários e gere campanhas em lote (IA).
         </p>
       </div>
       <Card>
@@ -114,44 +169,69 @@ export default function Page() {
             </p>
           ) : (
             <div className="grid gap-2">
+              <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
+                <Button type="button" variant="secondary" size="sm" onClick={selectAll}>
+                  Selecionar todos
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={clearSelection}>
+                  Limpar
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={bulkLoading || selected.size === 0}
+                  onClick={() => void runBulkGenerate()}
+                >
+                  {bulkLoading ? "A gerar…" : `Gerar campanhas (${selected.size})`}
+                </Button>
+              </div>
+              {bulkMessage ? (
+                <p className="text-sm text-muted-foreground whitespace-pre-wrap">{bulkMessage}</p>
+              ) : null}
               {rows.map((p) => (
                 <div
                   key={p.product_id}
                   className="rounded-lg border border-border/80 bg-muted/20 p-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium truncate">
-                          {p.name}
-                        </span>
-                        {p.status ? (
-                          <Badge variant="secondary" className="font-normal">
-                            {p.status}
-                          </Badge>
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-4 shrink-0 rounded border-input"
+                        checked={selected.has(p.product_id)}
+                        onChange={() => toggleSelected(p.product_id)}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium truncate">{p.name}</span>
+                          {p.status ? (
+                            <Badge variant="secondary" className="font-normal">
+                              {p.status}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          #{p.product_id}
+                          {p.created_at
+                            ? ` • ${new Date(p.created_at).toLocaleString("pt-BR", {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              })}`
+                            : ""}
+                          {typeof p.cost_usd === "number" ? ` • USD ${p.cost_usd}` : ""}
+                        </div>
+                        {p.prices ? (
+                          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                            {Object.entries(p.prices).map(([cur, val]) => (
+                              <Badge key={cur} variant="outline">
+                                {cur}{" "}
+                                {typeof val === "number" ? val.toFixed(2) : String(val)}
+                              </Badge>
+                            ))}
+                          </div>
                         ) : null}
                       </div>
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        #{p.product_id}
-                        {p.created_at
-                          ? ` • ${new Date(p.created_at).toLocaleString("pt-BR", {
-                              dateStyle: "short",
-                              timeStyle: "short",
-                            })}`
-                          : ""}
-                        {typeof p.cost_usd === "number" ? ` • USD ${p.cost_usd}` : ""}
-                      </div>
-                      {p.prices ? (
-                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                          {Object.entries(p.prices).map(([cur, val]) => (
-                            <Badge key={cur} variant="outline">
-                              {cur} {typeof val === "number" ? val.toFixed(2) : String(val)}
-                            </Badge>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-
+                    </label>
                     {p.aliexpress_url ? (
                       <Link
                         className="text-xs text-primary underline underline-offset-4"

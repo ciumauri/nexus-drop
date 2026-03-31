@@ -9,8 +9,8 @@ services:
     environment:
       - DEBUG=false
       - LOG_LEVEL=info
-      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:3010}
-      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-http://localhost:9000}
+      - NEXUS_BANNER_WEB_URL=${NEXUS_BANNER_WEB_URL:-http://localhost:${WEB_HOST_PORT:-3010}}
+      - NEXUS_BANNER_API_URL=${NEXUS_BANNER_API_URL:-${NEXT_PUBLIC_API_URL:-http://localhost:${API_HOST_PORT:-9000}}}
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_DIRECT_URL=${DATABASE_DIRECT_URL:-}
       - REDIS_URL=redis://redis:6379/0
@@ -27,9 +27,9 @@ services:
       - AMAZON_ROLE_ARN=${AMAZON_ROLE_ARN}
       - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
       - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
-      - SUPABASE_URL=${SUPABASE_URL:-}
-      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-}
+      - SUPABASE_URL=${SUPABASE_URL:-${NEXT_PUBLIC_SUPABASE_URL:-}}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET:-}
     # Remove volumes para produção (imagem deve conter tudo)
     # volumes:
     #   - .:/app

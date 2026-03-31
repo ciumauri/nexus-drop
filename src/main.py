@@ -1,6 +1,6 @@
-from fastapi import FastAPI, HTTPException, BackgroundTasks
-from pydantic import BaseModel, Field
-from typing import Dict, Any, List, Optional
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
+from pydantic import BaseModel, Field, model_validator
+from typing import Annotated, Dict, Any, List, Optional
 import os
 from dotenv import load_dotenv
 
@@ -9,6 +9,12 @@ load_dotenv()
 
 from src.Application.Services.nexus_orchestrator import NexusOrchestrator
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
+from src.Infrastructure.Auth.supabase_jwt import get_supabase_jwt_secret
+from src.Infrastructure.Auth.user_id import resolve_user_id_optional_jwt
+from src.Application.Services.bulk_campaign_service import (
+    BULK_MAX_ITEMS,
+    run_bulk_for_products,
+)
 from src.Application.UseCases.publish_campaign_usecase import PublishCampaignUseCase, CampaignData, PublishResult
 from src.Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter
 from src.Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter
@@ -21,9 +27,13 @@ app = FastAPI(
 )
 
 class ProductRequest(BaseModel):
-    name: str = Field(..., description="Nome do produto")
-    cost_usd: float = Field(..., gt=0, description="Custo em USD")
-    aliexpress_url: str = Field(..., description="URL do AliExpress")
+    name: Optional[str] = Field(default=None, description="Nome do produto (novo produto)")
+    cost_usd: Optional[float] = Field(default=None, gt=0, description="Custo em USD (novo produto)")
+    aliexpress_url: Optional[str] = Field(default=None, description="URL AliExpress (novo produto)")
+    existing_product_id: Optional[int] = Field(
+        default=None,
+        description="ID em products: reutiliza o produto e grava nova campanha (user_id tem de ser o dono).",
+    )
     aliexpress_description: Optional[str] = Field(
         default=None,
         description="Descrição original (AliExpress); melhora a seleção cognitiva dos 7 pecados",
@@ -37,6 +47,16 @@ class ProductRequest(BaseModel):
         default=None,
         description="Supabase auth.user.id (para filtrar campanhas por utilizador).",
     )
+
+    @model_validator(mode="after")
+    def _require_fields_for_new_product(self):
+        if self.existing_product_id is not None:
+            return self
+        if not self.name or self.cost_usd is None or not self.aliexpress_url:
+            raise ValueError(
+                "Para criar produto novo, envie name, cost_usd e aliexpress_url (ou use existing_product_id)."
+            )
+        return self
 
 class CampaignResponse(BaseModel):
     product: Dict[str, Any]
@@ -70,6 +90,36 @@ class PublishResponse(BaseModel):
     results: List[PublishResult]
     total_published: int
     success_rate: float
+
+
+class BulkCampaignRequest(BaseModel):
+    product_ids: List[int] = Field(
+        ...,
+        min_length=1,
+        max_length=BULK_MAX_ITEMS,
+        description="IDs em products (do utilizador)",
+    )
+    target_markets: List[str] = Field(default=["MELI"])
+    publish: bool = Field(default=False, description="Publicar de imediato nos adaptadores configurados")
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Obrigatório só se SUPABASE_JWT_SECRET não estiver definido na API",
+    )
+
+
+class BulkCampaignItemResponse(BaseModel):
+    product_id: int
+    campaign_id: Optional[int] = None
+    success: bool = False
+    error: Optional[str] = None
+    published: Optional[int] = None
+
+
+class BulkCampaignResponse(BaseModel):
+    results: List[BulkCampaignItemResponse]
+    total: int
+    ok: int
+
 
 # Inicialização dos serviços
 orchestrator = NexusOrchestrator(
@@ -132,7 +182,7 @@ def read_root():
 def generate_campaign(request: ProductRequest):
     """Gera campanha completa para dropshipping global"""
     try:
-        campaign = orchestrator.generate_campaign(request.model_dump())
+        campaign = orchestrator.generate_campaign(request.model_dump(exclude_none=True))
         campaign_id = _extract_campaign_id(campaign.get("strategy"))
         if request.user_id:
             ca = (campaign.get("strategy") or {}).get("cognitive_arbitrage") or {}
@@ -156,8 +206,47 @@ def generate_campaign(request: ProductRequest):
             campaign_id=campaign_id,
             persisted_at=None,
         )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/campaign/bulk", response_model=BulkCampaignResponse)
+def campaign_bulk(
+    request: BulkCampaignRequest,
+    authorization: Annotated[Optional[str], Header()] = None,
+):
+    """
+    Gera uma campanha por produto (reutiliza linha em `products`).
+    Com `SUPABASE_JWT_SECRET` definido, envie `Authorization: Bearer` (access token do Supabase).
+    """
+    try:
+        uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+        summary = run_bulk_for_products(
+            user_id=uid,
+            product_ids=request.product_ids,
+            target_markets=request.target_markets,
+            publish=request.publish,
+            orchestrator=orchestrator,
+            publish_usecase=publish_usecase,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return BulkCampaignResponse(
+        results=[
+            BulkCampaignItemResponse(
+                product_id=r.product_id,
+                campaign_id=r.campaign_id,
+                success=r.success,
+                error=r.error,
+                published=r.published,
+            )
+            for r in summary.results
+        ],
+        total=len(summary.results),
+        ok=summary.ok_count,
+    )
 
 
 def _extract_campaign_id(strategy: Any) -> Optional[int]:
@@ -404,6 +493,7 @@ def health_check():
                 if (os.getenv("SUPABASE_SERVICE_ROLE_KEY") and (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL")))
                 else "optional_missing"
             ),
+            "supabase_jwt": "configured" if get_supabase_jwt_secret() else "optional_missing",
         }
     }
 

@@ -243,7 +243,7 @@ Copie `.env.example` para `.env` e preencha. Nomes das variáveis seguem o que `
 
 ### Docker Compose (opcional)
 
-- **`API_HOST_PORT`**, **`REDIS_HOST_PORT`**, **`NEXUS_BANNER_WEB_URL`**, **`NEXUS_BANNER_API_URL`**: veja comentários em `.env.example`.
+- **`API_HOST_PORT`**, **`WEB_HOST_PORT`**, **`REDIS_HOST_PORT`**, **`NEXT_PUBLIC_API_URL`**: portas e URL pública da API. `NEXUS_BANNER_*` são opcionais (defecto derivado destas). URL do projeto Supabase: só **`NEXT_PUBLIC_SUPABASE_URL`** (o Compose repete para a API como `SUPABASE_URL`). Detalhe em `.env.example`.
 
 Persistência: **SQLAlchemy + Alembic** com `DATABASE_URL` (Supabase recomendado). Rode `alembic upgrade head` antes da API em ambiente novo.
 

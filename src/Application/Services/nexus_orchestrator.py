@@ -29,16 +29,44 @@ class NexusOrchestrator:
           - aliexpress_description: texto original da página
           - target_markets: lista de marketplaces
           - persist: bool (default True) grava Product + Campaign com cognitive_selection
+          - existing_product_id: int — reutiliza produto persistido (mesmo user_id); evita duplicar linha em products
         """
-        product = GlobalProduct(
-            id="temp_id",
-            name=product_data["name"],
-            cost_usd=product_data["cost_usd"],
-        )
-        url = (product_data.get("aliexpress_url") or "") or ""
-        description = (product_data.get("aliexpress_description") or "") or ""
         persist = product_data.get("persist", True)
         user_id = product_data.get("user_id") or None
+        raw_existing = product_data.get("existing_product_id")
+        existing_product_id: Optional[int] = (
+            int(raw_existing) if raw_existing is not None else None
+        )
+
+        description = (product_data.get("aliexpress_description") or "") or ""
+
+        if existing_product_id is not None:
+            from src.Infrastructure.Persistence.database import SessionLocal
+            from src.Infrastructure.Persistence.repositories import ProductRepository
+
+            _db = SessionLocal()
+            try:
+                _pr = ProductRepository(_db)
+                prod_row = _pr.get_by_id(existing_product_id)
+                if prod_row is None:
+                    raise ValueError(f"Produto {existing_product_id} não encontrado.")
+                if user_id and prod_row.user_id and prod_row.user_id != user_id:
+                    raise ValueError("Produto não pertence ao utilizador.")
+                product = GlobalProduct(
+                    id=str(prod_row.id),
+                    name=prod_row.name,
+                    cost_usd=float(prod_row.cost_usd),
+                )
+                url = (prod_row.aliexpress_url or "") or ""
+            finally:
+                _db.close()
+        else:
+            product = GlobalProduct(
+                id="temp_id",
+                name=product_data["name"],
+                cost_usd=float(product_data["cost_usd"]),
+            )
+            url = (product_data.get("aliexpress_url") or "") or ""
 
         usd_rate = 1.0
         brl_rate = self.exchange_service.get_rate("USD", "BRL")
@@ -107,18 +135,28 @@ class NexusOrchestrator:
                 db = SessionLocal()
                 try:
                     pr = ProductRepository(db)
-                    prod_row = pr.create(
-                        {
-                            "user_id": user_id,
-                            "name": product.name[:255],
-                            "cost_usd": product.cost_usd,
-                            "aliexpress_url": url or None,
-                            "prices": prices,
-                            "status": "active",
-                        }
-                    )
-                    product_id = prod_row.id
                     cr = CampaignRepository(db)
+                    if existing_product_id is not None:
+                        prod_row = pr.get_by_id(existing_product_id)
+                        if prod_row is None:
+                            raise ValueError(f"Produto {existing_product_id} não encontrado.")
+                        pr.update(
+                            existing_product_id,
+                            {"prices": prices},
+                        )
+                        product_id = existing_product_id
+                    else:
+                        prod_row = pr.create(
+                            {
+                                "user_id": user_id,
+                                "name": product.name[:255],
+                                "cost_usd": product.cost_usd,
+                                "aliexpress_url": url or None,
+                                "prices": prices,
+                                "status": "active",
+                            }
+                        )
+                        product_id = prod_row.id
                     camp = cr.create(
                         {
                             "user_id": user_id,
