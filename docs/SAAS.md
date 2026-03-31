@@ -27,6 +27,7 @@ web/src/
 │   │   ├── inventory/page.tsx
 │   │   ├── campaigns/page.tsx
 │   │   ├── campaigns/new/page.tsx
+│   │   ├── campaigns/[id]/page.tsx
 │   │   └── settings/page.tsx
 │   ├── api/nexus/[...path]/    # Proxy para FastAPI
 │   ├── layout.tsx
@@ -44,8 +45,9 @@ web/src/
 ## Mapa de ecrãs
 
 1. **Dashboard** — `StatsCards` (mock), **AreaChart** (Recharts), lista **RecentCampaigns** (mock).
-2. **Nova campanha** — URL AliExpress, **Skeleton** durante `POST`, **Tabs** por cada um dos 7 pecados (`LUXURIA` … `PREGUICA`, alinhado a `src/Domain/Marketing/frameworks.py`), **SinSelector**, **MobilePreview**, `Card` / `Button` / `Badge` / `Dialog` (Dialog disponível em `components/ui`).
-3. **Integrações** — `Tabs` Meli / Amazon / Shopee, inputs tipo password, botão **Testar conexão** (placeholder até ligar à API).
+2. **Nova campanha** (`/campaigns/new`) — formulário vazio; URL AliExpress, **Skeleton** durante `POST`, **Tabs** por cada um dos 7 pecados (`LUXURIA` … `PREGUICA`), **SinSelector**, **MobilePreview**.
+3. **Campanha existente** (`/campaigns/[id]`) — leitura da campanha persistida, com copies e prompts, sem misturar com o fluxo de criação.
+4. **Integrações** — `Tabs` Meli / Amazon / Shopee, inputs tipo password, botão **Testar conexão** (placeholder até ligar à API).
 
 ## Variáveis de ambiente
 
@@ -76,7 +78,7 @@ Cria `profiles`, `integrations`, políticas RLS e trigger em `auth.users`. **Nã
 
 1. **Supabase Auth no front** — fluxo email/password ou OAuth; trocar botões desativados em `(auth)/*` por `signIn` / `signUp`.
 2. **`@supabase/ssr`** — sessão em cookies para Server Components e route handlers seguros.
-3. **Middleware tenant no FastAPI** — JWT Supabase; coluna `user_id` (uuid) em `campaigns` / `products` quando fizer sentido, alinhada ao Auth.
+3. **Ownership no FastAPI** — campanhas/produtos/publicações já persistem `user_id` (Supabase auth.user.id) e endpoints de listagem exigem `user_id`. Próximo: validar JWT Supabase no backend para não confiar no `user_id` vindo do browser.
 4. Cliente **`supabase-py`** ou REST só onde precisar de service role (evitar expor no browser).
 
 ## Referência dos 7 pecados (domínio)

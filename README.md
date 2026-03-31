@@ -13,7 +13,8 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 ### Frontend SaaS (`web/`)
 
 - **Next.js** (App Router) + **Tailwind** + **Shadcn/UI** + **TanStack Query**; **dark mode** por defeito.
-- Rotas agrupadas: `(auth)` (login, registo, recuperação), `(dashboard)` com **sidebar** retrátil (Dashboard, Meus produtos, Campanhas, Nova campanha, Integrações).
+- Rotas agrupadas: `(auth)` (login, registo, recuperação), `(dashboard)` com **sidebar** retrátil (Dashboard, Meus produtos, Campanhas, Integrações).
+- Campanhas: **`/campaigns/new`** cria nova campanha; **`/campaigns/[id]`** abre campanha existente.
 - **Proxy** `/api/nexus/*` → FastAPI (evita CORS); no Docker definir `NEXUS_API_INTERNAL_URL=http://api:8000`.
 - **Supabase** (Auth + Postgres + RLS): SQL em [`docs/supabase/nexus_saas.sql`](docs/supabase/nexus_saas.sql) e blueprint em [**`docs/SAAS.md`**](docs/SAAS.md).
 
@@ -99,8 +100,25 @@ curl -X POST http://localhost:9000/campaign/generate \
     "aliexpress_url": "https://example.com/item/12345",
     "aliexpress_description": "Texto da página (opcional; melhora o agente de arbitragem cognitiva).",
     "target_markets": ["MELI", "AMAZON_USA"],
-    "persist": true
+    "persist": true,
+    "user_id": "uuid-do-supabase-auth-user"
   }'
+```
+
+### Listar / carregar campanhas e produtos (por utilizador)
+
+```bash
+# Campanhas do utilizador
+curl "http://localhost:9000/campaign/list?user_id=UUID&limit=50"
+
+# Campanha específica (evita conflito com /campaign/list)
+curl "http://localhost:9000/campaign/by-id/123?user_id=UUID"
+
+# Produtos do utilizador
+curl "http://localhost:9000/product/list?user_id=UUID&limit=100"
+
+# Publicações do utilizador
+curl "http://localhost:9000/publication/list?user_id=UUID&limit=100"
 ```
 
 ### Framework de Marketing
