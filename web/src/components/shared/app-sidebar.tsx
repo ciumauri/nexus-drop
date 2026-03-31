@@ -7,7 +7,6 @@ import {
   Package,
   Megaphone,
   Settings2,
-  Sparkles,
 } from "lucide-react";
 import {
   Sidebar,
@@ -28,7 +27,6 @@ const nav = [
   { href: "/dashboard", title: "Dashboard", icon: LayoutDashboard },
   { href: "/inventory", title: "Meus produtos", icon: Package },
   { href: "/campaigns", title: "Campanhas", icon: Megaphone },
-  { href: "/campaigns/new", title: "Nova campanha", icon: Sparkles },
   { href: "/settings", title: "Integrações", icon: Settings2 },
 ];
 

@@ -87,6 +87,14 @@ class CampaignRepository:
             return None
         return campaign, product
 
+    def list_latest_with_product(
+        self, *, user_id: Optional[str] = None, skip: int = 0, limit: int = 50
+    ) -> List[Tuple[Campaign, Product]]:
+        q = self.db.query(Campaign, Product).join(Product, Product.id == Campaign.product_id)
+        if user_id:
+            q = q.filter(Campaign.user_id == user_id)
+        return q.order_by(Campaign.created_at.desc()).offset(skip).limit(limit).all()
+
 class PublicationRepository:
     def __init__(self, db: Session):
         self.db = db

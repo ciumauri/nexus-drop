@@ -32,6 +32,10 @@ class ProductRequest(BaseModel):
         default=True,
         description="Gravar produto/campanha no PostgreSQL com cognitive_selection",
     )
+    user_id: Optional[str] = Field(
+        default=None,
+        description="Supabase auth.user.id (para filtrar campanhas por utilizador).",
+    )
 
 class CampaignResponse(BaseModel):
     product: Dict[str, Any]
@@ -46,6 +50,13 @@ class CampaignResponse(BaseModel):
         default=None,
         description="ISO timestamp da última campanha salva (GET /campaign/latest)",
     )
+
+class CampaignListItem(BaseModel):
+    campaign_id: int
+    persisted_at: Optional[str] = None
+    status: Optional[str] = None
+    product: Dict[str, Any]
+    strategy: Dict[str, Any] = Field(default_factory=dict)
 
 class PublishRequest(BaseModel):
     campaign_data: CampaignData
@@ -172,6 +183,38 @@ def get_latest_campaign():
             campaign_id=campaign.id,
             persisted_at=persisted_at,
         )
+    finally:
+        db.close()
+
+@app.get("/campaign/list", response_model=List[CampaignListItem])
+def list_campaigns(user_id: str, skip: int = 0, limit: int = 50):
+    """Lista campanhas persistidas (mais recentes primeiro) do utilizador."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        rows = cr.list_latest_with_product(user_id=user_id, skip=skip, limit=limit)
+        out: List[CampaignListItem] = []
+        for campaign, product in rows:
+            ts = campaign.updated_at or campaign.created_at
+            persisted_at = ts.isoformat() if ts is not None else None
+            out.append(
+                CampaignListItem(
+                    campaign_id=campaign.id,
+                    persisted_at=persisted_at,
+                    status=campaign.status,
+                    product={
+                        "name": product.name,
+                        "cost_usd": product.cost_usd,
+                        "prices": product.prices or {},
+                        "aliexpress_url": product.aliexpress_url,
+                    },
+                    strategy=campaign.strategy_config or {},
+                )
+            )
+        return out
     finally:
         db.close()
 

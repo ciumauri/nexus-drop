@@ -13,6 +13,7 @@ import { MobilePreview } from "@/components/nexus/mobile-preview";
 import { NEXUS_SINS, type NexusSin } from "@/components/nexus/sins";
 import { useCampaignGenerate } from "@/hooks/use-campaign-generate";
 import { useLatestCampaign } from "@/hooks/use-latest-campaign";
+import { getSupabaseBrowser } from "@/lib/supabase/client";
 import {
   getCopyVariantsForSin,
   narrowCampaignResponse,
@@ -157,6 +158,19 @@ export function CampaignNewPage() {
   const qc = useQueryClient();
   const latestQ = useLatestCampaign();
   const mut = useCampaignGenerate();
+  const [userId, setUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowser();
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUserId(session?.user?.id ?? null);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUserId(session?.user?.id ?? null);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
 
   const effectiveRaw =
     (mut.data as CampaignGenerateResponse | undefined) ??
@@ -294,6 +308,7 @@ export function CampaignNewPage() {
                     name: name || "Produto",
                     cost_usd: parseFloat(cost) || 0,
                     aliexpress_url: url || "https://example.com",
+                    user_id: userId ?? undefined,
                   },
                   {
                     onSuccess: (data) => {

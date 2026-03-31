@@ -26,6 +26,8 @@ class Campaign(Base):
     __tablename__ = "campaigns"
     
     id = Column(Integer, primary_key=True, index=True)
+    # Dono (Supabase auth.user.id). Nullable para campanhas antigas.
+    user_id = Column(String(64), nullable=True, index=True)
     product_id = Column(Integer, nullable=False)
     name = Column(String(255), nullable=False)
     

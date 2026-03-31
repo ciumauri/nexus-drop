@@ -6,6 +6,7 @@ type GeneratePayload = {
   cost_usd: number;
   aliexpress_url: string;
   aliexpress_description?: string;
+  user_id?: string;
 };
 
 /**

@@ -38,6 +38,7 @@ class NexusOrchestrator:
         url = (product_data.get("aliexpress_url") or "") or ""
         description = (product_data.get("aliexpress_description") or "") or ""
         persist = product_data.get("persist", True)
+        user_id = product_data.get("user_id") or None
 
         usd_rate = 1.0
         brl_rate = self.exchange_service.get_rate("USD", "BRL")
@@ -119,6 +120,7 @@ class NexusOrchestrator:
                     cr = CampaignRepository(db)
                     camp = cr.create(
                         {
+                            "user_id": user_id,
                             "product_id": prod_row.id,
                             "name": f"Campanha: {product.name}"[:255],
                             "copies": copies,
