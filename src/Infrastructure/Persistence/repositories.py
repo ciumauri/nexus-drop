@@ -20,8 +20,13 @@ class ProductRepository:
     def get_by_name(self, name: str) -> Optional[Product]:
         return self.db.query(Product).filter(Product.name == name).first()
     
-    def list_all(self, skip: int = 0, limit: int = 100) -> List[Product]:
-        return self.db.query(Product).offset(skip).limit(limit).all()
+    def list_all(
+        self, *, user_id: Optional[str] = None, skip: int = 0, limit: int = 100
+    ) -> List[Product]:
+        q = self.db.query(Product)
+        if user_id:
+            q = q.filter(Product.user_id == user_id)
+        return q.order_by(Product.created_at.desc()).offset(skip).limit(limit).all()
     
     def update(self, product_id: int, update_data: Dict[str, Any]) -> Optional[Product]:
         product = self.get_by_id(product_id)
@@ -106,10 +111,21 @@ class PublicationRepository:
         self.db.refresh(publication)
         return publication
     
-    def get_by_campaign_id(self, campaign_id: int) -> List[Publication]:
-        return self.db.query(Publication).filter(
-            Publication.campaign_id == campaign_id
-        ).all()
+    def get_by_campaign_id(
+        self, *, campaign_id: int, user_id: Optional[str] = None
+    ) -> List[Publication]:
+        q = self.db.query(Publication).filter(Publication.campaign_id == campaign_id)
+        if user_id:
+            q = q.filter(Publication.user_id == user_id)
+        return q.order_by(Publication.created_at.desc()).all()
+
+    def list_all(
+        self, *, user_id: Optional[str] = None, skip: int = 0, limit: int = 100
+    ) -> List[Publication]:
+        q = self.db.query(Publication)
+        if user_id:
+            q = q.filter(Publication.user_id == user_id)
+        return q.order_by(Publication.created_at.desc()).offset(skip).limit(limit).all()
     
     def update_metrics(self, publication_id: int, metrics: Dict[str, Any]) -> Optional[Publication]:
         publication = self.db.query(Publication).filter(

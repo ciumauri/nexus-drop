@@ -317,10 +317,13 @@ export function CampaignNewPage() {
                   }
                 )
               }
-              disabled={mut.isPending}
+              disabled={mut.isPending || (Boolean(getSupabaseBrowser()) && !userId)}
             >
               {mut.isPending ? "Processando…" : "Gerar com IA"}
             </Button>
+            {Boolean(getSupabaseBrowser()) && !userId ? (
+              <Badge variant="outline">Sessão a carregar…</Badge>
+            ) : null}
             {mut.isError ? (
               <Badge variant="destructive">Erro na API</Badge>
             ) : null}

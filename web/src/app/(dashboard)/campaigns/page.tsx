@@ -61,10 +61,10 @@ export default function CampaignsPage() {
         if (cancelled) return;
         setData(Array.isArray(rows) ? rows : []);
       })
-      .catch(() => {
+      .catch((e) => {
         if (cancelled) return;
         setData([]);
-        setError(null);
+        setError(e instanceof Error ? e.message : "Erro ao carregar campanhas.");
       });
     return () => {
       cancelled = true;
@@ -82,6 +82,9 @@ export default function CampaignsPage() {
             Gerencie anúncios gerados com os 7 pecados.
           </p>
         </div>
+        <Link href="/campaigns/new">
+          <Button>Nova campanha</Button>
+        </Link>
       </div>
 
       <Card>
@@ -102,6 +105,10 @@ export default function CampaignsPage() {
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
             </div>
+          ) : error ? (
+            <p className="text-sm text-destructive whitespace-pre-wrap">
+              {error}
+            </p>
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Nenhuma campanha encontrada ainda.

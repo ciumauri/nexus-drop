@@ -62,6 +62,8 @@ class PublishRequest(BaseModel):
     campaign_data: CampaignData
     auto_publish: bool = Field(default=False, description="Publicar automaticamente nos marketplaces")
     target_markets: List[str] = Field(default=["MELI"], description="Markplaces para publicação")
+    campaign_id: Optional[int] = Field(default=None, description="ID da campanha persistida")
+    user_id: Optional[str] = Field(default=None, description="Supabase auth.user.id (dono)")
 
 class PublishResponse(BaseModel):
     results: List[PublishResult]
@@ -239,6 +241,32 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
             
             success_count = sum(1 for r in results if r.success)
             success_rate = success_count / len(results) if results else 0.0
+
+            # Persistir publicações por utilizador/campanha (se info disponível)
+            if request.campaign_id is not None and request.user_id:
+                try:
+                    from src.Infrastructure.Persistence.database import SessionLocal
+                    from src.Infrastructure.Persistence.repositories import PublicationRepository
+
+                    db = SessionLocal()
+                    try:
+                        pr = PublicationRepository(db)
+                        for r in results:
+                            pr.create(
+                                {
+                                    "user_id": request.user_id,
+                                    "campaign_id": request.campaign_id,
+                                    "marketplace": r.marketplace,
+                                    "product_id": r.product_id,
+                                    "url": r.url,
+                                    "success": r.success,
+                                    "error_message": r.error,
+                                }
+                            )
+                    finally:
+                        db.close()
+                except Exception as e:
+                    print(f"Persistência de publicações ignorada: {e}")
             
             return PublishResponse(
                 results=results,
@@ -247,6 +275,59 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
             )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/product/list")
+def list_products(user_id: str, skip: int = 0, limit: int = 100):
+    """Lista produtos do utilizador (mais recentes primeiro)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import ProductRepository
+
+    db = SessionLocal()
+    try:
+        pr = ProductRepository(db)
+        rows = pr.list_all(user_id=user_id, skip=skip, limit=limit)
+        return [
+            {
+                "product_id": p.id,
+                "created_at": (p.created_at.isoformat() if p.created_at else None),
+                "name": p.name,
+                "cost_usd": p.cost_usd,
+                "prices": p.prices or {},
+                "aliexpress_url": p.aliexpress_url,
+                "status": p.status,
+            }
+            for p in rows
+        ]
+    finally:
+        db.close()
+
+
+@app.get("/publication/list")
+def list_publications(user_id: str, skip: int = 0, limit: int = 100):
+    """Lista publicações do utilizador (mais recentes primeiro)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import PublicationRepository
+
+    db = SessionLocal()
+    try:
+        pr = PublicationRepository(db)
+        rows = pr.list_all(user_id=user_id, skip=skip, limit=limit)
+        return [
+            {
+                "publication_id": p.id,
+                "created_at": (p.created_at.isoformat() if p.created_at else None),
+                "campaign_id": p.campaign_id,
+                "marketplace": p.marketplace,
+                "product_id": p.product_id,
+                "url": p.url,
+                "success": p.success,
+                "error_message": p.error_message,
+            }
+            for p in rows
+        ]
+    finally:
+        db.close()
 
 @app.get("/health")
 def health_check():

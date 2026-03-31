@@ -8,6 +8,8 @@ class Product(Base):
     __tablename__ = "products"
     
     id = Column(Integer, primary_key=True, index=True)
+    # Dono (Supabase auth.user.id). Nullable para produtos antigos.
+    user_id = Column(String(64), nullable=True, index=True)
     name = Column(String(255), nullable=False)
     cost_usd = Column(Float, nullable=False)
     aliexpress_url = Column(Text)
@@ -50,6 +52,8 @@ class Publication(Base):
     __tablename__ = "publications"
     
     id = Column(Integer, primary_key=True, index=True)
+    # Dono (Supabase auth.user.id). Nullable para publicações antigas.
+    user_id = Column(String(64), nullable=True, index=True)
     campaign_id = Column(Integer, nullable=False)
     marketplace = Column(String(50), nullable=False)  # MELI, AMAZON, SHOPEE
     

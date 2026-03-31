@@ -109,6 +109,7 @@ class NexusOrchestrator:
                     pr = ProductRepository(db)
                     prod_row = pr.create(
                         {
+                            "user_id": user_id,
                             "name": product.name[:255],
                             "cost_usd": product.cost_usd,
                             "aliexpress_url": url or None,
