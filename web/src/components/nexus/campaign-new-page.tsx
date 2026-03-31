@@ -20,6 +20,23 @@ import {
   type CopyVariant,
 } from "@/lib/campaign-generate-types";
 
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // fallback best-effort
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+}
+
 function TabSinPanel({
   sin,
   productName,
@@ -109,6 +126,7 @@ export function CampaignNewPage() {
   const [cost, setCost] = useState("25");
   const [selectedSin, setSelectedSin] = useState<NexusSin | null>(null);
   const [activeTab, setActiveTab] = useState<string>(NEXUS_SINS[0]);
+  const [activePromptTab, setActivePromptTab] = useState<string>(NEXUS_SINS[0]);
   const hydratedCampaignId = useRef<number | null>(null);
   const qc = useQueryClient();
   const latestQ = useLatestCampaign();
@@ -123,7 +141,8 @@ export function CampaignNewPage() {
     payload !== null &&
     Boolean(
       payload.product ||
-        (payload.copies && Object.keys(payload.copies).length > 0)
+        (payload.copies && Object.keys(payload.copies).length > 0) ||
+        (payload.image_prompts && Object.keys(payload.image_prompts).length > 0)
     );
 
   const stored = effectiveRaw as CampaignGenerateResponse | null;
@@ -288,6 +307,79 @@ export function CampaignNewPage() {
                 {payload.strategy.cognitive_arbitrage.justificativa}
               </p>
             ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {hasCampaignResult ? (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              Prompts de imagem (API)
+              {payload?.image_prompts ? (
+                <Badge variant="secondary" className="font-normal">
+                  {Object.keys(payload.image_prompts).length}
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="font-normal">
+                  0
+                </Badge>
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {!payload?.image_prompts ||
+            Object.keys(payload.image_prompts).length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nenhum prompt de imagem retornado pela API para esta campanha.
+              </p>
+            ) : (
+              <Tabs value={activePromptTab} onValueChange={setActivePromptTab}>
+                <TabsList className="flex h-auto min-h-10 w-full flex-wrap justify-start gap-1 bg-muted/40 p-1">
+                  {NEXUS_SINS.map((s) => (
+                    <TabsTrigger
+                      key={s}
+                      value={s}
+                      className="text-xs sm:text-sm px-2 py-1.5 data-[state=active]:ring-1 data-[state=active]:ring-primary/40"
+                    >
+                      {s}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {NEXUS_SINS.map((s) => {
+                  const prompt = payload?.image_prompts?.[s];
+                  return (
+                    <TabsContent key={s} value={s} className="mt-4 space-y-2">
+                      {!prompt ? (
+                        <p className="text-sm text-muted-foreground">
+                          Sem prompt <code className="text-xs">{s}</code> na
+                          resposta da API.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs text-muted-foreground font-mono">
+                              image_prompts.{s}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => copyText(prompt)}
+                            >
+                              Copiar
+                            </Button>
+                          </div>
+                          <pre className="max-h-[360px] overflow-auto rounded-lg border border-border/80 bg-muted/30 p-3 text-xs leading-relaxed whitespace-pre-wrap">
+                            {prompt}
+                          </pre>
+                        </>
+                      )}
+                    </TabsContent>
+                  );
+                })}
+              </Tabs>
+            )}
           </CardContent>
         </Card>
       ) : null}

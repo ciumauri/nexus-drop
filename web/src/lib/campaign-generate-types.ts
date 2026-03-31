@@ -1,0 +1,55 @@
+import type { NexusSin } from "@/components/nexus/sins";
+
+export type CampaignCopyBlock = {
+  headline_mobile: string;
+  body_text: string;
+  cta_text: string;
+};
+
+export type CampaignGenerateResponse = {
+  /** Presente quando a API persiste (PostgreSQL). */
+  campaign_id?: number;
+  persisted_at?: string;
+  product?: {
+    name?: string;
+    cost_usd?: number;
+    prices?: Record<string, number>;
+    aliexpress_url?: string | null;
+  };
+  copies?: Record<string, CampaignCopyBlock>;
+  image_prompts?: Record<string, string>;
+  strategy?: {
+    cognitive_arbitrage?: {
+      pecado_primario?: string;
+      justificativa?: string;
+    };
+  };
+};
+
+export type CopyVariant = { key: string } & CampaignCopyBlock;
+
+function variantSortKey(name: string, sin: NexusSin): number {
+  const suffix = name.replace(`${sin}_`, "");
+  const n = parseInt(suffix, 10);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function getCopyVariantsForSin(
+  copies: Record<string, CampaignCopyBlock> | undefined,
+  sin: NexusSin
+): CopyVariant[] {
+  if (!copies) return [];
+  return Object.entries(copies)
+    .filter(([k]) => k.startsWith(`${sin}_`))
+    .map(([key, block]) => ({ key, ...block }))
+    .sort(
+      (a, b) => variantSortKey(a.key, sin) - variantSortKey(b.key, sin)
+    );
+}
+
+export function narrowCampaignResponse(
+  data: unknown
+): CampaignGenerateResponse | null {
+  if (typeof data !== "object" || data === null) return null;
+  return data as CampaignGenerateResponse;
+}
