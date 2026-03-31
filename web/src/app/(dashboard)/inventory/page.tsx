@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 
@@ -19,6 +20,20 @@ type ProductListItem = {
   status?: string | null;
 };
 
+type BulkCampaignItemResult = {
+  product_id: number;
+  campaign_id?: number | null;
+  success: boolean;
+  error?: string | null;
+  published?: number | null;
+};
+
+type BulkCampaignResponse = {
+  ok: number;
+  total: number;
+  results: BulkCampaignItemResult[];
+};
+
 export default function Page() {
   const [data, setData] = useState<ProductListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +42,7 @@ export default function Page() {
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+  const [bulkPublish, setBulkPublish] = useState(false);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -46,10 +62,23 @@ export default function Page() {
 
   useEffect(() => {
     let cancelled = false;
-    // Só faz fetch quando já sabemos o utilizador.
-    if (!userId) return () => void (cancelled = true);
+    if (userId === undefined) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!userId) {
+      queueMicrotask(() => {
+        setData(null);
+        setError(null);
+        setSelected(new Set());
+        setBulkMessage(null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
-    // Evita setState síncrono no body do effect (lint).
     queueMicrotask(() => setError(null));
     void (async () => {
       try {
@@ -104,7 +133,7 @@ export default function Page() {
       const body: Record<string, unknown> = {
         product_ids: Array.from(selected),
         target_markets: ["MELI"],
-        publish: false,
+        publish: bulkPublish,
       };
       if (!auth.Authorization) body.user_id = userId;
       const res = await fetch("/api/nexus/campaign/bulk", {
@@ -114,15 +143,30 @@ export default function Page() {
       });
       const text = await res.text();
       if (!res.ok) throw new Error(text || res.statusText);
-      const json = JSON.parse(text) as { ok: number; total: number; results: { success: boolean; product_id: number; campaign_id?: number; error?: string }[] };
-      setBulkMessage(`${json.ok}/${json.total} campanhas geradas.`);
+      const json = JSON.parse(text) as BulkCampaignResponse;
+      const failed = (json.results ?? []).filter((r) => !r.success);
+      const lines: string[] = [
+        `${json.ok}/${json.total} campanhas geradas${bulkPublish ? " (com tentativa de publicação)" : ""}.`,
+      ];
+      if (bulkPublish && json.results?.length) {
+        const pubOk = json.results.filter((r) => r.success && (r.published ?? 0) > 0).length;
+        lines.push(`Publicações com sucesso em pelo menos um marketplace: ${pubOk}/${json.total}.`);
+      }
+      const maxErr = 12;
+      for (const r of failed.slice(0, maxErr)) {
+        lines.push(`Produto #${r.product_id}: ${r.error ?? "erro"}`);
+      }
+      if (failed.length > maxErr) {
+        lines.push(`… e mais ${failed.length - maxErr} falha(s).`);
+      }
+      setBulkMessage(lines.join("\n"));
       if (json.ok > 0) clearSelection();
     } catch (e) {
       setBulkMessage(e instanceof Error ? e.message : "Erro no lote.");
     } finally {
       setBulkLoading(false);
     }
-  }, [userId, selected, clearSelection]);
+  }, [userId, selected, clearSelection, bulkPublish]);
 
   return (
     <div className="space-y-4">
@@ -131,7 +175,7 @@ export default function Page() {
           Meus produtos
         </h1>
         <p className="text-sm text-muted-foreground">
-          Produtos gerados a partir das campanhas. Selecione vários e gere campanhas em lote (IA).
+          Produtos persistidos nas campanhas. Selecione linhas e gere novas campanhas em lote; opcionalmente tente publicar no Meli (requer token MELI na API).
         </p>
       </div>
       <Card>
@@ -170,24 +214,45 @@ export default function Page() {
             </p>
           ) : (
             <div className="grid gap-2">
-              <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
-                <Button type="button" variant="secondary" size="sm" onClick={selectAll}>
-                  Selecionar todos
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={clearSelection}>
-                  Limpar
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={bulkLoading || selected.size === 0}
-                  onClick={() => void runBulkGenerate()}
-                >
-                  {bulkLoading ? "A gerar…" : `Gerar campanhas (${selected.size})`}
-                </Button>
+              <div className="flex flex-col gap-3 border-b border-border/60 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" variant="secondary" size="sm" onClick={selectAll}>
+                    Selecionar todos
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={clearSelection}>
+                    Limpar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={bulkLoading || selected.size === 0}
+                    onClick={() => void runBulkGenerate()}
+                  >
+                    {bulkLoading ? "A processar…" : `Gerar em lote (${selected.size})`}
+                  </Button>
+                  <Link
+                    href="/campaigns"
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    Ver campanhas
+                  </Link>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                  <Switch
+                    checked={bulkPublish}
+                    onCheckedChange={(v) => setBulkPublish(Boolean(v))}
+                    aria-label="Publicar no Meli após gerar"
+                  />
+                  <span>Publicar no Meli após gerar</span>
+                </label>
               </div>
               {bulkMessage ? (
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap">{bulkMessage}</p>
+                <div className="space-y-2">
+                  <p className="text-sm text-muted-foreground whitespace-pre-wrap">{bulkMessage}</p>
+                  <p className="text-xs text-muted-foreground">
+                    O feed do dashboard regista o resumo do lote (Supabase activity_logs).
+                  </p>
+                </div>
               ) : null}
               {rows.map((p) => (
                 <div
