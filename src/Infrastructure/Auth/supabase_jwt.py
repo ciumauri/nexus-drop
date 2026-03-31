@@ -11,7 +11,12 @@ from jwt import PyJWKClient, PyJWTError
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["get_supabase_jwt_secret", "decode_supabase_user_id", "project_base_url_for_jwks"]
+__all__ = [
+    "get_supabase_jwt_secret",
+    "decode_supabase_user_id",
+    "project_base_url_for_jwks",
+    "is_supabase_jwt_enforced",
+]
 
 
 def get_supabase_jwt_secret() -> str:
@@ -25,6 +30,13 @@ def project_base_url_for_jwks() -> Optional[str]:
         if raw:
             return raw
     return None
+
+
+def is_supabase_jwt_enforced() -> bool:
+    """True se deve existir Bearer: Legacy Secret (HS256) e/ou URL do projeto para JWKS."""
+    if get_supabase_jwt_secret():
+        return True
+    return project_base_url_for_jwks() is not None
 
 
 def decode_supabase_user_id(token: str) -> str:

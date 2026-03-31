@@ -28,16 +28,30 @@ def test_decode_roundtrip(monkeypatch):
     assert uid == "11111111-1111-1111-1111-111111111111"
 
 
-def test_resolve_fallback_body_user(monkeypatch):
+def _clear_jwt_env(monkeypatch):
     monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("NEXT_PUBLIC_SUPABASE_URL", raising=False)
+
+
+def test_resolve_fallback_body_user(monkeypatch):
+    _clear_jwt_env(monkeypatch)
     assert resolve_user_id_optional_jwt(None, "u-1") == "u-1"
 
 
 def test_resolve_fallback_missing(monkeypatch):
-    monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+    _clear_jwt_env(monkeypatch)
     with pytest.raises(HTTPException) as exc:
         resolve_user_id_optional_jwt(None, None)
     assert exc.value.status_code == 400
+
+
+def test_resolve_jwks_url_requires_bearer(monkeypatch):
+    _clear_jwt_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://xyzcompany.supabase.co")
+    with pytest.raises(HTTPException) as exc:
+        resolve_user_id_optional_jwt(None, "u-1")
+    assert exc.value.status_code == 401
 
 
 def test_resolve_jwt_mode(monkeypatch):

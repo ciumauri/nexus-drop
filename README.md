@@ -122,9 +122,13 @@ Sem JWT no servidor (só desenvolvimento): inclua `"user_id":"uuid-do-supabase-a
 
 ### Listar / carregar campanhas e produtos (por utilizador)
 
-Com **`SUPABASE_JWT_SECRET`** definido, envie **`Authorization: Bearer <access_token>`** (o query `user_id` é opcional mas deve coincidir com o token se enviado).
+Com validação JWT ativa — **`SUPABASE_JWT_SECRET`** (HS256) e/ou **`SUPABASE_URL`** / **`NEXT_PUBLIC_SUPABASE_URL`** (JWKS com JWT Signing Keys) — envie **`Authorization: Bearer <access_token>`**. O query **`user_id`** é opcional mas, se enviado, deve coincidir com o `sub` do token.
 
 ```bash
+# Resumo do tenant (contagens campanhas / produtos / publicações)
+curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
+  "http://localhost:9000/tenant/summary?user_id=UUID"
+
 # Campanhas do utilizador
 curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
   "http://localhost:9000/campaign/list?user_id=UUID&limit=50"
