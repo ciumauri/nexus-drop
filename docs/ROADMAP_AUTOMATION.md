@@ -81,7 +81,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 | ID | Task | Notas |
 |----|------|--------|
-| AL-4 | Função `log_nexus_activity(user_id, message, level, metadata)` chamada em orquestrador, `MarginGuard` e `BulkPublishService` | Falhas de log não devem derrubar o fluxo principal |
+| AL-4 | Função `log_nexus_activity(user_id, message, level, metadata)` chamada em orquestrador, `MarginGuard` e `BulkPublishService` | **Bulk (`campaign/bulk`):** evento único com `metadata` (total, ok, falhas por `product_id`). Falhas de log não devem derrubar o fluxo principal |
 
 ### Frontend
 
@@ -97,7 +97,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 | ID | Task | Notas |
 |----|------|--------|
-| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Concluído (escopo tenant):** Bearer obrigatório com secret HS256 **ou** URL do projeto (JWKS) em listagens, bulk, by-id, **generate** (incl. `persist: false`), **publish**, `GET /tenant/summary`; `user_id` opcional mas deve coincidir com o token. **Modo dev:** sem secret nem URL do projeto, só `user_id` no body/query. **Não coberto aqui (backlog):** endurecer `POST /exchange/seed`; scripts/CI em prod com Bearer. |
+| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Concluído (escopo tenant):** Bearer obrigatório com secret HS256 **ou** URL do projeto (JWKS) em listagens, bulk, by-id, **generate** (incl. `persist: false`), **publish**, `GET /tenant/summary`; `user_id` opcional mas deve coincidir com o token. **Modo dev:** sem secret nem URL do projeto, só `user_id` no body/query. **`POST /exchange/seed`:** só com `ALLOW_EXCHANGE_SEED=1` (dev). Scripts/CI em prod: Bearer. |
 | SEC-2 | Completar SQL `profiles` + `integrations` no Supabase e políticas RLS | [`nexus_saas.sql`](./supabase/nexus_saas.sql) |
 | SEC-3 | Dashboard: gráfico de **lucro/margem real** (quando houver dados de vendas) | Depende de integração marketplace |
 

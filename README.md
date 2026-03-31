@@ -163,6 +163,8 @@ curl http://localhost:9000/marketplaces/status
 curl http://localhost:9000/ai/status
 ```
 
+`POST /exchange/seed` só é aceite com **`ALLOW_EXCHANGE_SEED=1`** (ou `true`/`yes`) na API; caso contrário devolve **403**.
+
 ## 🎯 Estratégia de Conversão
 
 ### 10 Passos de Impulso

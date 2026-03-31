@@ -158,11 +158,28 @@ def run_bulk_for_products(
             row.error = str(e)
         summary.results.append(row)
 
+    failed: List[Dict[str, Any]] = []
+    for r in summary.results:
+        if not r.success:
+            failed.append(
+                {
+                    "product_id": r.product_id,
+                    "error": (r.error or "")[:500],
+                }
+            )
+
     log_nexus_activity(
         user_id,
         f"Bulk concluído: {summary.ok_count}/{len(summary.results)} campanhas geradas",
         "success" if summary.ok_count == len(summary.results) else "warning",
-        {"source": "campaign/bulk", "publish": publish},
+        {
+            "source": "campaign/bulk",
+            "publish": publish,
+            "total": len(summary.results),
+            "ok_count": summary.ok_count,
+            "failed_count": len(failed),
+            "failed": failed[:25],
+        },
     )
 
     return summary

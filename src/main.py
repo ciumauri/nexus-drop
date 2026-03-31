@@ -601,7 +601,13 @@ def get_exchange_rates():
 
 @app.post("/exchange/seed")
 def seed_exchange_rates():
-    """Popula taxas de câmbio para teste"""
+    """Popula taxas de câmbio para teste. Desativado por defeito (defina ALLOW_EXCHANGE_SEED=1)."""
+    flag = (os.getenv("ALLOW_EXCHANGE_SEED") or "").strip().lower()
+    if flag not in ("1", "true", "yes"):
+        raise HTTPException(
+            status_code=403,
+            detail="POST /exchange/seed desativado. Para desenvolvimento, defina ALLOW_EXCHANGE_SEED=1 na API.",
+        )
     try:
         # Taxas de exemplo (valores aproximados)
         sample_rates = {
