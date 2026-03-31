@@ -74,12 +74,17 @@ Depois das migrações, cole no **SQL Editor**:
 
 Cria `profiles`, `integrations`, políticas RLS e trigger em `auth.users`. **Não** define `campaigns`: essa tabela é a do Alembic.
 
+## Roadmap de automação (produto)
+
+Plano phased para **descoberta automática**, **publicação em lote**, **sincronização de preço (self-healing)**, onboarding, imagens via IA e **feed de atividade em tempo real**: ver [**`docs/ROADMAP_AUTOMATION.md`**](./ROADMAP_AUTOMATION.md) (tasks com IDs `AM-*`, `BP-*`, `SH-*`, etc.).
+
 ## Próximos passos (backend / produto)
 
 1. **Supabase Auth no front** — fluxo email/password ou OAuth; trocar botões desativados em `(auth)/*` por `signIn` / `signUp`.
 2. **`@supabase/ssr`** — sessão em cookies para Server Components e route handlers seguros.
 3. **Ownership no FastAPI** — campanhas/produtos/publicações já persistem `user_id` (Supabase auth.user.id) e endpoints de listagem exigem `user_id`. Próximo: validar JWT Supabase no backend para não confiar no `user_id` vindo do browser.
 4. Cliente **`supabase-py`** ou REST só onde precisar de service role (evitar expor no browser).
+5. **Automação ponta a ponta** — `BulkPublishService`, workers Celery, `MarginGuard`, vitrine de oportunidades e `activity_logs` + Realtime: ver roadmap acima.
 
 ## Referência dos 7 pecados (domínio)
 

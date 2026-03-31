@@ -17,6 +17,7 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 - Campanhas: **`/campaigns/new`** cria nova campanha; **`/campaigns/[id]`** abre campanha existente.
 - **Proxy** `/api/nexus/*` → FastAPI (evita CORS); no Docker definir `NEXUS_API_INTERNAL_URL=http://api:8000`.
 - **Supabase** (Auth + Postgres + RLS): SQL em [`docs/supabase/nexus_saas.sql`](docs/supabase/nexus_saas.sql) e blueprint em [**`docs/SAAS.md`**](docs/SAAS.md).
+- **Roadmap** (auto-mining, bulk publish, self-healing, feed Realtime): [**`docs/ROADMAP_AUTOMATION.md`**](docs/ROADMAP_AUTOMATION.md).
 
 ## 🚀 Setup Rápido
 
