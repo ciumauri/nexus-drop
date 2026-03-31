@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 
 type ProductListItem = {
   product_id: number;
@@ -50,20 +51,23 @@ export default function Page() {
 
     // Evita setState síncrono no body do effect (lint).
     queueMicrotask(() => setError(null));
-    fetch(`/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}`)
-      .then(async (r) => {
+    void (async () => {
+      try {
+        const auth = await getNexusAuthHeaders();
+        const r = await fetch(
+          `/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}`,
+          { headers: { ...auth } },
+        );
         if (!r.ok) throw new Error(await r.text());
-        return (await r.json()) as ProductListItem[];
-      })
-      .then((rows) => {
+        const rows = (await r.json()) as ProductListItem[];
         if (cancelled) return;
         setData(Array.isArray(rows) ? rows : []);
-      })
-      .catch((e) => {
+      } catch (e) {
         if (cancelled) return;
         setData([]);
         setError(e instanceof Error ? e.message : "Erro ao carregar produtos.");
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;
@@ -92,20 +96,17 @@ export default function Page() {
     setBulkLoading(true);
     setBulkMessage(null);
     try {
-      const supabase = getSupabaseBrowser();
-      let accessToken: string | undefined;
-      if (supabase) {
-        const { data } = await supabase.auth.getSession();
-        accessToken = data.session?.access_token;
-      }
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const auth = await getNexusAuthHeaders();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...auth,
+      };
       const body: Record<string, unknown> = {
         product_ids: Array.from(selected),
         target_markets: ["MELI"],
         publish: false,
       };
-      if (!accessToken) body.user_id = userId;
+      if (!auth.Authorization) body.user_id = userId;
       const res = await fetch("/api/nexus/campaign/bulk", {
         method: "POST",
         headers,

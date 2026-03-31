@@ -179,17 +179,27 @@ def read_root():
     }
 
 @app.post("/campaign/generate", response_model=CampaignResponse)
-def generate_campaign(request: ProductRequest):
+def generate_campaign(
+    request: ProductRequest,
+    authorization: Annotated[Optional[str], Header()] = None,
+):
     """Gera campanha completa para dropshipping global"""
     try:
-        campaign = orchestrator.generate_campaign(request.model_dump(exclude_none=True))
+        secret = get_supabase_jwt_secret()
+        payload = request.model_dump(exclude_none=True)
+        if secret and (request.persist or request.user_id):
+            payload["user_id"] = resolve_user_id_optional_jwt(
+                authorization, request.user_id
+            )
+        uid_for_log: Optional[str] = payload.get("user_id")
+        campaign = orchestrator.generate_campaign(payload)
         campaign_id = _extract_campaign_id(campaign.get("strategy"))
-        if request.user_id:
+        if uid_for_log:
             ca = (campaign.get("strategy") or {}).get("cognitive_arbitrage") or {}
             pecado = ca.get("pecado_primario")
             pname = (campaign.get("product") or {}).get("name") or "Produto"
             log_nexus_activity(
-                request.user_id,
+                uid_for_log,
                 f"Campanha gerada: {pname}",
                 "success",
                 {
@@ -295,15 +305,20 @@ def get_latest_campaign():
 
 
 @app.get("/campaign/by-id/{campaign_id}", response_model=CampaignResponse)
-def get_campaign_by_id(campaign_id: int, user_id: str):
+def get_campaign_by_id(
+    campaign_id: int,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
     """Carrega campanha específica do utilizador (PostgreSQL)."""
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import CampaignRepository
 
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
     db = SessionLocal()
     try:
         cr = CampaignRepository(db)
-        row = cr.get_by_id_with_product(campaign_id=campaign_id, user_id=user_id)
+        row = cr.get_by_id_with_product(campaign_id=campaign_id, user_id=uid)
         if row is None:
             raise HTTPException(status_code=404, detail="Campanha não encontrada.")
         campaign, product = row
@@ -326,15 +341,21 @@ def get_campaign_by_id(campaign_id: int, user_id: str):
         db.close()
 
 @app.get("/campaign/list", response_model=List[CampaignListItem])
-def list_campaigns(user_id: str, skip: int = 0, limit: int = 50):
+def list_campaigns(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 50,
+):
     """Lista campanhas persistidas (mais recentes primeiro) do utilizador."""
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import CampaignRepository
 
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
     db = SessionLocal()
     try:
         cr = CampaignRepository(db)
-        rows = cr.list_latest_with_product(user_id=user_id, skip=skip, limit=limit)
+        rows = cr.list_latest_with_product(user_id=uid, skip=skip, limit=limit)
         out: List[CampaignListItem] = []
         for campaign, product in rows:
             ts = campaign.updated_at or campaign.created_at
@@ -358,9 +379,16 @@ def list_campaigns(user_id: str, skip: int = 0, limit: int = 50):
         db.close()
 
 @app.post("/campaign/publish", response_model=PublishResponse)
-def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks):
+def publish_campaign(
+    request: PublishRequest,
+    background_tasks: BackgroundTasks,
+    authorization: Annotated[Optional[str], Header()] = None,
+):
     """Publica campanha nos marketplaces configurados"""
     try:
+        uid = request.user_id
+        if get_supabase_jwt_secret() and request.user_id:
+            uid = resolve_user_id_optional_jwt(authorization, request.user_id)
         if request.auto_publish:
             # Publicação assíncrona
             background_tasks.add_task(
@@ -380,7 +408,7 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
             success_rate = success_count / len(results) if results else 0.0
 
             # Persistir publicações por utilizador/campanha (se info disponível)
-            if request.campaign_id is not None and request.user_id:
+            if request.campaign_id is not None and uid:
                 try:
                     from src.Infrastructure.Persistence.database import SessionLocal
                     from src.Infrastructure.Persistence.repositories import PublicationRepository
@@ -391,7 +419,7 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
                         for r in results:
                             pr.create(
                                 {
-                                    "user_id": request.user_id,
+                                    "user_id": uid,
                                     "campaign_id": request.campaign_id,
                                     "marketplace": r.marketplace,
                                     "product_id": r.product_id,
@@ -405,10 +433,10 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
                 except Exception as e:
                     print(f"Persistência de publicações ignorada: {e}")
             
-            if request.user_id and results:
+            if uid and results:
                 ok_n = sum(1 for r in results if r.success)
                 log_nexus_activity(
-                    request.user_id,
+                    uid,
                     f"Publicação em marketplaces: {ok_n}/{len(results)} com sucesso",
                     "success" if ok_n == len(results) else "warning",
                     {
@@ -427,15 +455,21 @@ def publish_campaign(request: PublishRequest, background_tasks: BackgroundTasks)
 
 
 @app.get("/product/list")
-def list_products(user_id: str, skip: int = 0, limit: int = 100):
+def list_products(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+):
     """Lista produtos do utilizador (mais recentes primeiro)."""
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import ProductRepository
 
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
     db = SessionLocal()
     try:
         pr = ProductRepository(db)
-        rows = pr.list_all(user_id=user_id, skip=skip, limit=limit)
+        rows = pr.list_all(user_id=uid, skip=skip, limit=limit)
         return [
             {
                 "product_id": p.id,
@@ -453,15 +487,21 @@ def list_products(user_id: str, skip: int = 0, limit: int = 100):
 
 
 @app.get("/publication/list")
-def list_publications(user_id: str, skip: int = 0, limit: int = 100):
+def list_publications(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+):
     """Lista publicações do utilizador (mais recentes primeiro)."""
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import PublicationRepository
 
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
     db = SessionLocal()
     try:
         pr = PublicationRepository(db)
-        rows = pr.list_all(user_id=user_id, skip=skip, limit=limit)
+        rows = pr.list_all(user_id=uid, skip=skip, limit=limit)
         return [
             {
                 "publication_id": p.id,

@@ -82,7 +82,7 @@ Plano phased para **descoberta automática**, **publicação em lote**, **sincro
 
 1. **Supabase Auth no front** — fluxo email/password ou OAuth; trocar botões desativados em `(auth)/*` por `signIn` / `signUp`.
 2. **`@supabase/ssr`** — sessão em cookies para Server Components e route handlers seguros.
-3. **Ownership no FastAPI** — campanhas/produtos/publicações persistem `user_id`; listagens usam query `user_id`. **`POST /campaign/bulk`** valida **JWT** (Legacy JWT Secret → `SUPABASE_JWT_SECRET`) quando definido; restantes rotas ainda confiam no `user_id` da query/body até migração.
+3. **Ownership no FastAPI** — com **`SUPABASE_JWT_SECRET`**, rotas sensíveis exigem **Bearer** e alinham `user_id` ao `sub` do token: listagens (`/campaign/list`, `/product/list`, …), **`/campaign/by-id`**, **`POST /campaign/generate`** (se `persist` ou `user_id` no body), **`POST /campaign/publish`** (se `user_id` no body), **`POST /campaign/bulk`**. Sem secret, mantém-se o modo dev só com `user_id` na query/body.
 4. Cliente **`supabase-py`** ou REST só onde precisar de service role (evitar expor no browser).
 5. **Automação ponta a ponta** — `BulkPublishService`, workers Celery, `MarginGuard`, vitrine de oportunidades e `activity_logs` + Realtime: ver roadmap acima.
 

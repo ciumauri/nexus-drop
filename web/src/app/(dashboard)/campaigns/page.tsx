@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 
 type CampaignListItem = {
   campaign_id: number;
@@ -61,20 +62,23 @@ export default function CampaignsPage() {
       };
     }
     setError(null);
-    fetch(`/api/nexus/campaign/list?limit=50&user_id=${encodeURIComponent(userId)}`)
-      .then(async (r) => {
+    void (async () => {
+      try {
+        const auth = await getNexusAuthHeaders();
+        const r = await fetch(
+          `/api/nexus/campaign/list?limit=50&user_id=${encodeURIComponent(userId)}`,
+          { headers: { ...auth } },
+        );
         if (!r.ok) throw new Error(await r.text());
-        return (await r.json()) as CampaignListItem[];
-      })
-      .then((rows) => {
+        const rows = (await r.json()) as CampaignListItem[];
         if (cancelled) return;
         setData(Array.isArray(rows) ? rows : []);
-      })
-      .catch((e) => {
+      } catch (e) {
         if (cancelled) return;
         setData([]);
         setError(e instanceof Error ? e.message : "Erro ao carregar campanhas.");
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };

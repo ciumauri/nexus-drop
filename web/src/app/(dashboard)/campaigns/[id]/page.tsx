@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MobilePreview } from "@/components/nexus/mobile-preview";
 import { NEXUS_SINS, type NexusSin } from "@/components/nexus/sins";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 import {
   getCopyVariantsForSin,
   narrowCampaignResponse,
@@ -157,26 +158,25 @@ export default function CampaignDetailPage() {
     setLoading(true);
     setError(null);
 
-    fetch(
-      `/api/nexus/campaign/by-id/${campaignId}?user_id=${encodeURIComponent(userId)}`
-    )
-      .then(async (r) => {
+    void (async () => {
+      try {
+        const auth = await getNexusAuthHeaders();
+        const r = await fetch(
+          `/api/nexus/campaign/by-id/${campaignId}?user_id=${encodeURIComponent(userId)}`,
+          { headers: { ...auth } },
+        );
         if (!r.ok) throw new Error(await r.text());
-        return (await r.json()) as unknown;
-      })
-      .then((raw) => {
+        const raw = (await r.json()) as unknown;
         if (cancelled) return;
-        const narrowed = narrowCampaignResponse(raw);
-        setData(narrowed);
-      })
-      .catch((e) => {
+        setData(narrowCampaignResponse(raw));
+      } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : "Erro ao carregar campanha.");
         setData(null);
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;

@@ -122,18 +122,24 @@ Sem JWT no servidor (só desenvolvimento): inclua `"user_id":"uuid-do-supabase-a
 
 ### Listar / carregar campanhas e produtos (por utilizador)
 
+Com **`SUPABASE_JWT_SECRET`** definido, envie **`Authorization: Bearer <access_token>`** (o query `user_id` é opcional mas deve coincidir com o token se enviado).
+
 ```bash
 # Campanhas do utilizador
-curl "http://localhost:9000/campaign/list?user_id=UUID&limit=50"
+curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
+  "http://localhost:9000/campaign/list?user_id=UUID&limit=50"
 
 # Campanha específica (evita conflito com /campaign/list)
-curl "http://localhost:9000/campaign/by-id/123?user_id=UUID"
+curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
+  "http://localhost:9000/campaign/by-id/123?user_id=UUID"
 
 # Produtos do utilizador
-curl "http://localhost:9000/product/list?user_id=UUID&limit=100"
+curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
+  "http://localhost:9000/product/list?user_id=UUID&limit=100"
 
 # Publicações do utilizador
-curl "http://localhost:9000/publication/list?user_id=UUID&limit=100"
+curl -H "Authorization: Bearer SEU_ACCESS_TOKEN" \
+  "http://localhost:9000/publication/list?user_id=UUID&limit=100"
 ```
 
 ### Framework de Marketing

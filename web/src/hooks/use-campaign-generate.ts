@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 type GeneratePayload = {
   name: string;
   cost_usd: number;
@@ -15,9 +16,10 @@ type GeneratePayload = {
 export function useCampaignGenerate() {
   return useMutation({
     mutationFn: async (body: GeneratePayload) => {
+      const auth = await getNexusAuthHeaders();
       const res = await fetch("/api/nexus/campaign/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...auth },
         body: JSON.stringify(body),
       });
       if (!res.ok) {
