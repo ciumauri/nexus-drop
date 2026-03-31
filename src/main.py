@@ -9,7 +9,7 @@ load_dotenv()
 
 from src.Application.Services.nexus_orchestrator import NexusOrchestrator
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
-from src.Infrastructure.Auth.supabase_jwt import get_supabase_jwt_secret
+from src.Infrastructure.Auth.supabase_jwt import get_supabase_jwt_secret, is_supabase_jwt_enforced
 from src.Infrastructure.Auth.user_id import resolve_user_id_optional_jwt
 from src.Application.Services.bulk_campaign_service import (
     BULK_MAX_ITEMS,
@@ -230,9 +230,9 @@ def generate_campaign(
 ):
     """Gera campanha completa para dropshipping global"""
     try:
-        secret = get_supabase_jwt_secret()
+        jwt_enforced = is_supabase_jwt_enforced()
         payload = request.model_dump(exclude_none=True)
-        if secret and (request.persist or request.user_id):
+        if jwt_enforced and (request.persist or request.user_id):
             payload["user_id"] = resolve_user_id_optional_jwt(
                 authorization, request.user_id
             )
@@ -398,7 +398,7 @@ def publish_campaign(
     """Publica campanha nos marketplaces configurados"""
     try:
         uid = request.user_id
-        if get_supabase_jwt_secret() and request.user_id:
+        if is_supabase_jwt_enforced() and request.user_id:
             uid = resolve_user_id_optional_jwt(authorization, request.user_id)
         if request.auto_publish:
             # Publicação assíncrona
@@ -544,7 +544,7 @@ def health_check():
                 if (os.getenv("SUPABASE_SERVICE_ROLE_KEY") and (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL")))
                 else "optional_missing"
             ),
-            "supabase_jwt": "configured" if get_supabase_jwt_secret() else "optional_missing",
+            "supabase_jwt": "configured" if is_supabase_jwt_enforced() else "optional_missing",
         }
     }
 
