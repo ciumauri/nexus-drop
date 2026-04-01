@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field, model_validator
 from typing import Annotated, Dict, Any, List, Optional
 import os
 from dotenv import load_dotenv
+from sqlalchemy import Date, cast, func as sa_func
 
 # Load environment variables
 load_dotenv()
@@ -230,8 +231,6 @@ def tenant_summary(
     user_id: Optional[str] = None,
 ):
     """Contagens por utilizador (campanhas, produtos, publicações persistidas)."""
-    from sqlalchemy import func as sa_func
-
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.models import Campaign, Product, Publication
 
@@ -270,8 +269,6 @@ def tenant_metrics_daily(
 ):
     """Série diária (PostgreSQL): campanhas e publicações criadas por `created_at`, últimos N dias."""
     from datetime import datetime, timedelta, timezone
-
-    from sqlalchemy import Date, cast, func as sa_func
 
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.models import Campaign, Publication
