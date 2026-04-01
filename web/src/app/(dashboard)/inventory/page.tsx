@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
@@ -246,6 +247,15 @@ export default function Page() {
                   <span>Publicar no Meli após gerar</span>
                 </label>
               </div>
+              {bulkLoading ? (
+                <div className="space-y-1">
+                  <Progress indeterminate aria-label="A processar lote no servidor" />
+                  <p className="text-xs text-muted-foreground">
+                    A processar {selected.size}{" "}
+                    {selected.size === 1 ? "produto" : "produtos"}… (IA e opcionalmente Meli)
+                  </p>
+                </div>
+              ) : null}
               {bulkMessage ? (
                 <div className="space-y-2">
                   <p className="text-sm text-muted-foreground whitespace-pre-wrap">{bulkMessage}</p>

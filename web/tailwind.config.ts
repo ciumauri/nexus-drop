@@ -106,6 +106,15 @@ const config: Config = {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      keyframes: {
+        "nexus-indeterminate": {
+          "0%": { left: "-33%" },
+          "100%": { left: "100%" },
+        },
+      },
+      animation: {
+        "nexus-indeterminate": "nexus-indeterminate 1.15s ease-in-out infinite",
+      },
     },
   },
   plugins: [tailwindcssAnimate, shadcnDataVariants],

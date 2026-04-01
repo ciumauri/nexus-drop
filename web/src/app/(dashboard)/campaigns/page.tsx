@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Progress } from "@/components/ui/progress";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 
@@ -224,6 +225,15 @@ export default function CampaignsPage() {
                   {bulkLoading ? "A publicar…" : `Publicar no Meli (${selected.size})`}
                 </Button>
               </div>
+              {bulkLoading ? (
+                <div className="space-y-1">
+                  <Progress indeterminate aria-label="Publicação em lote em curso" />
+                  <p className="text-xs text-muted-foreground">
+                    A publicar {selected.size}{" "}
+                    {selected.size === 1 ? "campanha" : "campanhas"} nos marketplaces configurados…
+                  </p>
+                </div>
+              ) : null}
               {bulkMessage ? (
                 <p className="text-sm text-muted-foreground whitespace-pre-wrap">
                   {bulkMessage}

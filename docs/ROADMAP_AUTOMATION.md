@@ -51,7 +51,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 | UI-1 | **Wizard de conexão** (modal Shadcn): após login Supabase, recolher chaves Meli/Amazon/Shopee (já alinhado a `integrations`) | Guardar via API segura; não expor service role no browser |
 | UI-2 | **Vitrine de oportunidades** no dashboard: cards “Encontrámos N produtos de [PECADO] com ROI estimado …” | Dados de AM-* |
 | UI-3 | **DataTable** (Shadcn) com checkboxes: seleção até ~50 linhas + CTA **“Nexus Flash Publish”** | **Parcial:** inventário e lista de campanhas com checkboxes + bulk gerar/publicar e publicação em lote; falta DataTable Shadcn (ordenar/filtrar) e progresso dedicado (UI-4). |
-| UI-4 | **Progress** (Shadcn) durante bulk: polling ou SSE/WebSocket ou Realtime Supabase | Preferir Realtime se já houver `activity_logs` |
+| UI-4 | **Progress** (Shadcn) durante bulk: polling ou SSE/WebSocket ou Realtime Supabase | **Parcial:** barra indeterminada + texto no inventário e na lista de campanhas durante o pedido; percentagem real exigiria SSE ou jobs (BP-1). Realtime `activity_logs` continua a complementar no dashboard. |
 
 ---
 
