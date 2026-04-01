@@ -9,7 +9,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
-import { postPublishBulkWithQueue } from "@/lib/nexus-bulk-async";
+import {
+  newBulkIdempotencyKey,
+  postPublishBulkWithQueue,
+} from "@/lib/nexus-bulk-async";
 
 type CampaignListItem = {
   campaign_id: number;
@@ -127,6 +130,7 @@ export default function CampaignsPage() {
     if (!userId || selected.size === 0) return;
     setBulkLoading(true);
     setBulkMessage(null);
+    const idempotencyKey = newBulkIdempotencyKey();
     try {
       const auth = await getNexusAuthHeaders();
       const json = await postPublishBulkWithQueue({
@@ -136,6 +140,7 @@ export default function CampaignsPage() {
           target_markets: ["MELI"],
         },
         userId,
+        idempotencyKey,
       });
       const failed = (json.results ?? []).filter((r) => !r.success);
       const lines: string[] = [

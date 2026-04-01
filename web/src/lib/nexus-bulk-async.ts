@@ -2,6 +2,14 @@
  * Bulk via Celery (202 + poll) com fallback para endpoint síncrono se fila indisponível (503).
  */
 
+/** Chave por gesto (clique): reenvios com o mesmo valor reutilizam task_id no servidor (24h). */
+export function newBulkIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `k_${Date.now()}_${Math.random().toString(36).slice(2, 14)}`;
+}
+
 const POLL_MS = 1200;
 const POLL_MAX = 120;
 

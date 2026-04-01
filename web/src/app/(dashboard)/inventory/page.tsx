@@ -10,7 +10,10 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
-import { postCampaignBulkWithQueue } from "@/lib/nexus-bulk-async";
+import {
+  newBulkIdempotencyKey,
+  postCampaignBulkWithQueue,
+} from "@/lib/nexus-bulk-async";
 
 type ProductListItem = {
   product_id: number;
@@ -126,6 +129,7 @@ export default function Page() {
     if (!userId || selected.size === 0) return;
     setBulkLoading(true);
     setBulkMessage(null);
+    const idempotencyKey = newBulkIdempotencyKey();
     try {
       const auth = await getNexusAuthHeaders();
       const json = (await postCampaignBulkWithQueue({
@@ -136,6 +140,7 @@ export default function Page() {
           publish: bulkPublish,
         },
         userId,
+        idempotencyKey,
       })) as BulkCampaignResponse;
       const failed = (json.results ?? []).filter((r) => !r.success);
       const lines: string[] = [
