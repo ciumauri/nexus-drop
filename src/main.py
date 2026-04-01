@@ -279,6 +279,11 @@ class TaskStatusResponse(BaseModel):
     )
 
 
+def _publish_campaign_async_task(publish_uc: Any, campaign_data: Any, user_id: Optional[str]) -> None:
+    """BackgroundTasks: publicação com credenciais por tenant quando `user_id` está definido."""
+    publish_uc.execute(campaign_data, user_id=user_id)
+
+
 def _celery_task_progress_fields(ar: AsyncResult) -> tuple[Optional[int], Optional[int], Optional[int]]:
     info = ar.info
     if not isinstance(info, dict):
@@ -758,10 +763,11 @@ def publish_campaign(
         else:
             uid = request.user_id
         if request.auto_publish:
-            # Publicação assíncrona
             background_tasks.add_task(
-                publish_usecase.execute, 
-                request.campaign_data
+                _publish_campaign_async_task,
+                publish_usecase,
+                request.campaign_data,
+                uid,
             )
             return PublishResponse(
                 results=[],
@@ -769,8 +775,7 @@ def publish_campaign(
                 success_rate=0.0
             )
         else:
-            # Publicação síncrona
-            results = publish_usecase.execute(request.campaign_data)
+            results = publish_usecase.execute(request.campaign_data, user_id=uid)
             
             success_count = sum(1 for r in results if r.success)
             success_rate = success_count / len(results) if results else 0.0
@@ -904,8 +909,12 @@ def list_products(
     user_id: Optional[str] = None,
     skip: int = 0,
     limit: int = 100,
+    mined_only: bool = False,
 ):
-    """Lista produtos do utilizador (mais recentes primeiro)."""
+    """Lista produtos do utilizador (mais recentes primeiro).
+
+    `mined_only=true`: só linhas com `source` preenchido (oportunidades AM-* / pipeline minerador).
+    """
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import ProductRepository
 
@@ -913,7 +922,7 @@ def list_products(
     db = SessionLocal()
     try:
         pr = ProductRepository(db)
-        rows = pr.list_all(user_id=uid, skip=skip, limit=limit)
+        rows = pr.list_all(user_id=uid, skip=skip, limit=limit, mined_only=mined_only)
         return [
             {
                 "product_id": p.id,
@@ -923,6 +932,9 @@ def list_products(
                 "prices": p.prices or {},
                 "aliexpress_url": p.aliexpress_url,
                 "status": p.status,
+                "source": p.source,
+                "external_url": p.external_url,
+                "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
             }
             for p in rows
         ]

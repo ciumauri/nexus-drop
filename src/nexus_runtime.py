@@ -24,6 +24,25 @@ def get_meli_adapter() -> Optional[MercadoLivreAdapter]:
     return None
 
 
+def build_meli_adapter_for_user(user_id: Optional[str]) -> Optional[MercadoLivreAdapter]:
+    """Credenciais Meli: tabela Supabase `integrations` (platform=meli) se houver token; senão env (singleton)."""
+    if user_id:
+        from src.Infrastructure.External.supabase_integrations import fetch_integration_row
+
+        row = fetch_integration_row(user_id, "meli")
+        if row:
+            s = row.get("settings") or {}
+            if isinstance(s, dict):
+                tok = str(s.get("access_token", "")).strip()
+                if tok:
+                    return MercadoLivreAdapter(
+                        client_id=str(s.get("client_id", "") or "").strip(),
+                        client_secret=str(s.get("client_secret", "") or "").strip(),
+                        access_token=tok,
+                    )
+    return get_meli_adapter()
+
+
 @lru_cache(maxsize=1)
 def get_amazon_adapter() -> Optional[AmazonAdapter]:
     if all(

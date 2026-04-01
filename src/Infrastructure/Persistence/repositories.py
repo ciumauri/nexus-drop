@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from sqlalchemy import desc, nullslast
 from typing import List, Optional, Dict, Any, Tuple
 from .models import Product, Campaign, Publication, ExchangeRate
 from datetime import datetime, timedelta
@@ -21,12 +22,22 @@ class ProductRepository:
         return self.db.query(Product).filter(Product.name == name).first()
     
     def list_all(
-        self, *, user_id: Optional[str] = None, skip: int = 0, limit: int = 100
+        self,
+        *,
+        user_id: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 100,
+        mined_only: bool = False,
     ) -> List[Product]:
         q = self.db.query(Product)
         if user_id:
             q = q.filter(Product.user_id == user_id)
-        return q.order_by(Product.created_at.desc()).offset(skip).limit(limit).all()
+        if mined_only:
+            q = q.filter(Product.source.isnot(None))
+            q = q.order_by(nullslast(desc(Product.mined_at)), desc(Product.created_at))
+        else:
+            q = q.order_by(Product.created_at.desc())
+        return q.offset(skip).limit(limit).all()
     
     def update(self, product_id: int, update_data: Dict[str, Any]) -> Optional[Product]:
         product = self.get_by_id(product_id)

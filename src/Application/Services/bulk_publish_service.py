@@ -38,7 +38,7 @@ def _publish_one_campaign(
         campaign, product = row
         try:
             pdata = campaign_orm_to_publish_data(campaign, product, target_markets)
-            pub_results = publish_usecase.execute(pdata)
+            pub_results = publish_usecase.execute(pdata, user_id=user_id)
         except Exception as e:
             return {
                 "campaign_id": campaign_id,

@@ -1,4 +1,4 @@
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from dataclasses import dataclass
 import time
 
@@ -34,15 +34,25 @@ class PublishCampaignUseCase:
         self.meli_adapter = meli_adapter
         self.amazon_adapter = amazon_adapter
         self.shopee_adapter = shopee_adapter
+
+    def _meli_adapter_for(self, user_id: Optional[str]):
+        from src.nexus_runtime import build_meli_adapter_for_user
+
+        return build_meli_adapter_for_user(user_id)
     
-    def execute(self, campaign: CampaignData) -> List[PublishResult]:
-        """Publica campanha nos marketplaces configurados"""
+    def execute(self, campaign: CampaignData, user_id: Optional[str] = None) -> List[PublishResult]:
+        """Publica campanha nos marketplaces configurados.
+
+        Com `user_id`, o Meli usa credenciais em Supabase `integrations` (meli) quando há access_token;
+        caso contrário mantém o adaptador configurado por variáveis de ambiente.
+        """
         results = []
+        meli = self._meli_adapter_for(user_id)
         
         # Publicar no Mercado Livre Brasil
-        if "MELI" in campaign.target_markets and self.meli_adapter:
+        if "MELI" in campaign.target_markets and meli:
             try:
-                meli_result = self._publish_to_meli(campaign)
+                meli_result = self._publish_to_meli(campaign, meli)
                 results.append(meli_result)
             except Exception as e:
                 results.append(PublishResult(
@@ -83,7 +93,9 @@ class PublishCampaignUseCase:
         
         return results
     
-    def _publish_to_meli(self, campaign: CampaignData) -> PublishResult:
+    def _publish_to_meli(
+        self, campaign: CampaignData, meli_adapter: MercadoLivreAdapter
+    ) -> PublishResult:
         """Publica no Mercado Livre Brasil"""
         
         # Selecionar melhor copy (prioridade: INVEJA + PASSO_6)
@@ -101,7 +113,7 @@ class PublishCampaignUseCase:
             pictures=[{"source": img} for img in campaign.images[:5]]
         )
         
-        result = self.meli_adapter.publish_product(meli_product)
+        result = meli_adapter.publish_product(meli_product)
         
         return PublishResult(
             marketplace="MELI",

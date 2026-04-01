@@ -1,145 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
-
-type Configured = {
-  has_client_id?: boolean;
-  has_client_secret?: boolean;
-  has_access_token?: boolean;
-};
-
-type IntegrationRow = {
-  platform: string;
-  is_active: boolean;
-  updated_at?: string | null;
-  configured: Configured;
-};
-
-type TenantIntegrationsPayload = {
-  remote_available: boolean;
-  integrations: IntegrationRow[];
-};
-
-function ChannelPanel({
-  name,
-  description,
-  platform,
-  remoteAvailable,
-  row,
-  userId,
-  onAfterSave,
-}: {
-  name: string;
-  description: string;
-  platform: string;
-  remoteAvailable: boolean;
-  row: IntegrationRow | null;
-  userId: string | null;
-  onAfterSave: () => Promise<void>;
-}) {
-  const [active, setActive] = useState(true);
-  const [clientId, setClientId] = useState("");
-  const [secret, setSecret] = useState("");
-  const [token, setToken] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [localMsg, setLocalMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!row) return;
-    setActive(row.is_active);
-  }, [row]);
-
-  const cfg = row?.configured;
-
-  async function handleSave() {
-    setLocalMsg(null);
-    if (!remoteAvailable) {
-      setLocalMsg("A API não tem Supabase service role configurado; não é possível gravar.");
-      return;
-    }
-    setSaving(true);
-    try {
-      const auth = await getNexusAuthHeaders();
-      const body: Record<string, unknown> = { is_active: active };
-      if (clientId.trim()) body.client_id = clientId.trim();
-      if (secret.trim()) body.client_secret = secret.trim();
-      if (token.trim()) body.access_token = token.trim();
-      const q = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
-      const res = await fetch(`/api/nexus/tenant/integrations/${platform}${q}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", ...auth },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const t = await res.text();
-        setLocalMsg(t || `Erro ${res.status}`);
-        return;
-      }
-      setClientId("");
-      setSecret("");
-      setToken("");
-      setLocalMsg("Guardado.");
-      await onAfterSave();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <div>
-          <CardTitle className="text-base">{name}</CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </div>
-        <Switch checked={active} onCheckedChange={setActive} aria-label={`Ativar ${name}`} />
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="space-y-2">
-          <label className="text-xs text-muted-foreground">Client ID / partner</label>
-          <Input
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
-            placeholder={cfg?.has_client_id ? "vazio = manter o atual" : "…"}
-            autoComplete="off"
-          />
-        </div>
-        <div className="space-y-2">
-          <label className="text-xs text-muted-foreground">Secret</label>
-          <Input
-            type="password"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            placeholder={cfg?.has_client_secret ? "vazio = manter o atual" : "••••••••"}
-            autoComplete="off"
-          />
-        </div>
-        <div className="space-y-2">
-          <label className="text-xs text-muted-foreground">Access / refresh token</label>
-          <Input
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder={cfg?.has_access_token ? "vazio = manter o atual" : "••••••••"}
-            autoComplete="off"
-          />
-        </div>
-        {localMsg ? <p className="text-xs text-muted-foreground">{localMsg}</p> : null}
-        <Button variant="secondary" size="sm" onClick={() => void handleSave()} disabled={saving}>
-          {saving ? "A guardar…" : "Guardar"}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
+import {
+  IntegrationChannelPanel,
+  type IntegrationRow,
+  type TenantIntegrationsPayload,
+} from "@/components/nexus/integration-channel-panel";
 
 export default function SettingsPage() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
@@ -205,8 +75,7 @@ export default function SettingsPage() {
 
       {!remoteAvailable ? (
         <p className="text-sm text-amber-800 dark:text-amber-200">
-          SUPABASE_SERVICE_ROLE_KEY ou SUPABASE_URL em falta na API: só pode ver o estado local; gravação
-          falha.
+          SUPABASE_SERVICE_ROLE_KEY ou SUPABASE_URL em falta na API: só pode ver o estado local; gravação falha.
         </p>
       ) : null}
 
@@ -227,7 +96,7 @@ export default function SettingsPage() {
             <TabsTrigger value="shopee">Shopee</TabsTrigger>
           </TabsList>
           <TabsContent value="meli" className="mt-4">
-            <ChannelPanel
+            <IntegrationChannelPanel
               name="Mercado Livre"
               description="Credenciais por utilizador; valores vazios mantêm o que já está guardado."
               platform="meli"
@@ -238,7 +107,7 @@ export default function SettingsPage() {
             />
           </TabsContent>
           <TabsContent value="amazon" className="mt-4">
-            <ChannelPanel
+            <IntegrationChannelPanel
               name="Amazon SP-API"
               description="Mapeamento genérico (client_id / secret / token). O worker pode continuar a usar env até ligação total."
               platform="amazon"
@@ -249,7 +118,7 @@ export default function SettingsPage() {
             />
           </TabsContent>
           <TabsContent value="shopee" className="mt-4">
-            <ChannelPanel
+            <IntegrationChannelPanel
               name="Shopee"
               description="Idem Amazon — campos genéricos para JSON em integrations.settings."
               platform="shopee"

@@ -19,6 +19,7 @@ import { getSupabaseBrowser, isSupabaseConfigured } from "@/lib/supabase/client"
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 import { useNexusRealtime } from "@/hooks/use-nexus-realtime";
 import { ActivityFeed } from "@/components/nexus/activity-feed";
+import { IntegrationsOnboardingDialog } from "@/components/nexus/integrations-onboarding-dialog";
 
 type TenantSummary = {
   campaign_count: number;
@@ -56,6 +57,16 @@ type ChartRow = {
   publicacoes: number;
 };
 
+type MinedProductRow = {
+  product_id: number;
+  name: string;
+  cost_usd: number;
+  source?: string | null;
+  external_url?: string | null;
+  mined_at?: string | null;
+  aliexpress_url?: string | null;
+};
+
 function formatDayLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
@@ -68,6 +79,8 @@ export function DashboardOverview() {
   const [recent, setRecent] = useState<CampaignListItem[] | null>(null);
   const [dailyMetrics, setDailyMetrics] = useState<TenantDailyMetrics | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [minedProducts, setMinedProducts] = useState<MinedProductRow[] | null>(null);
+  const [minedError, setMinedError] = useState<string | null>(null);
   const { logs, error } = useNexusRealtime(userId);
   const showStatsSkeleton = Boolean(userId && summary === null && !statsError);
   const showChartSkeleton = Boolean(userId && dailyMetrics === null && !statsError);
@@ -158,13 +171,48 @@ export function DashboardOverview() {
     };
   }, [userId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) {
+      queueMicrotask(() => {
+        setMinedProducts(null);
+        setMinedError(null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    void (async () => {
+      try {
+        const auth = await getNexusAuthHeaders();
+        const q = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=8`;
+        const res = await fetch(`/api/nexus/product/list?${q}`, { headers: { ...auth } });
+        if (!res.ok) throw new Error(await res.text());
+        const raw = (await res.json()) as MinedProductRow[];
+        if (cancelled) return;
+        setMinedError(null);
+        setMinedProducts(Array.isArray(raw) ? raw : []);
+      } catch (e) {
+        if (cancelled) return;
+        setMinedProducts([]);
+        setMinedError(e instanceof Error ? e.message : "Erro ao carregar oportunidades.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Resumo da tua conta (PostgreSQL via API). Gráfico: campanhas e publicações criadas por dia (últimos 14 dias).
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+          <p className="text-sm text-muted-foreground">
+            Resumo da tua conta (PostgreSQL via API). Gráfico: campanhas e publicações criadas por dia (últimos 14 dias).
+          </p>
+        </div>
+        {userId ? <IntegrationsOnboardingDialog userId={userId} /> : null}
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -209,6 +257,69 @@ export function DashboardOverview() {
       {statsError ? (
         <p className="text-sm text-destructive whitespace-pre-wrap">{statsError}</p>
       ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Oportunidades mineradas</CardTitle>
+          <CardDescription>
+            Produtos com <code className="text-xs">source</code> (pipeline AM-*). Vazio até os workers preencherem a
+            base.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!userId ? (
+            <p className="text-sm text-muted-foreground">Inicie sessão para ver a lista.</p>
+          ) : minedError ? (
+            <p className="text-sm text-destructive whitespace-pre-wrap">{minedError}</p>
+          ) : minedProducts === null ? (
+            <div className="space-y-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : minedProducts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Ainda sem oportunidades. Quando o auto-mining estiver ativo, aparecem aqui.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {minedProducts.map((p) => (
+                <li
+                  key={p.product_id}
+                  className="flex flex-col gap-0.5 rounded-lg border border-border/60 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{p.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {p.source ?? "—"}
+                      {p.mined_at
+                        ? ` • ${new Date(p.mined_at).toLocaleString("pt-BR", {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          })}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant="outline" className="tabular-nums">
+                      US$ {p.cost_usd.toFixed(2)}
+                    </Badge>
+                    {p.external_url || p.aliexpress_url ? (
+                      <Link
+                        href={(p.external_url || p.aliexpress_url) as string}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary underline-offset-2 hover:underline"
+                      >
+                        Abrir fonte
+                      </Link>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

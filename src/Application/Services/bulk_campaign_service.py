@@ -166,7 +166,7 @@ def _process_bulk_product_item(
 
         if publish and cid is not None:
             pdata = _campaign_dict_to_publish_data(campaign, target_markets)
-            pub_results = publish_usecase.execute(pdata)
+            pub_results = publish_usecase.execute(pdata, user_id=user_id)
             row.published = sum(1 for r in pub_results if r.success)
             try:
                 _persist_publications(user_id, cid, pub_results)

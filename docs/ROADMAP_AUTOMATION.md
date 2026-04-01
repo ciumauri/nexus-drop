@@ -16,11 +16,11 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### A. Descoberta automática (auto-mining)
 
-- [x] **AM-1** — Extensão de `products`: colunas `source`, `external_url`, `mined_at` (Alembic `005_product_mining`); modelo SQLAlchemy alinhado. **Falta:** Pydantic dedicado + ingest dos workers AM-2/3.
+- [x] **AM-1** — Extensão de `products`: colunas `source`, `external_url`, `mined_at` (Alembic `005_product_mining`); modelo SQLAlchemy; `MinedProductDraft` em `Application/Schemas/mined_product.py`. **Falta:** ingest dos workers AM-2/3.
 - [ ] **AM-2** — Worker Celery periódico: listas “mais vendidos” **AliExpress** (API/scraper conforme licença; rate limits, filas).
 - [ ] **AM-3** — Worker Celery idem **Shopee** (região alvo); mesma abstração que AM-2.
 - [ ] **AM-4** — Pipeline: cada SKU passa pelo `CognitiveArbitrageSelector` antes do dashboard; persistir `cognitive_selection` / pecado.
-- [ ] **AM-5** — `GET` (ou fila → DB) para listar “oportunidades” por `user_id` (hoje há listagens de produtos/campanhas; falta modelo oportunidade minerada).
+- [ ] **AM-5** — **(parcial)** `GET /product/list?mined_only=true` filtra por `source` + campos `source`/`external_url`/`mined_at` na resposta; vitrine no dashboard. **Falta:** modelo “oportunidade” dedicado / fila se for assíncrono.
 
 ### B. Publicação em lote (bulk push)
 
@@ -42,8 +42,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
-- [ ] **UI-1** — **(parcial)** `GET/PUT /tenant/integrations` + Supabase `integrations` (service role só na API; resposta mascarada); página `/settings` com tabs e merge de segredos (vazio = manter). **Falta:** wizard modal Shadcn e ligação do worker à tabela por `user_id` (hoje ainda pode usar env).
-- [ ] **UI-2** — Vitrine de oportunidades no dashboard (dados AM-*).
+- [x] **UI-1** — `GET/PUT /tenant/integrations`; `/settings`; modal dashboard **Ligar lojas** (Dialog + tabs); publicação **Meli** usa credenciais Supabase por `user_id` quando há `access_token`, senão env. **Falta:** Amazon/Shopee por tenant no `PublishCampaignUseCase`; polish wizard multi-passo.
+- [ ] **UI-2** — **(parcial)** Cartão “Oportunidades mineradas” no dashboard (`mined_only`). **Falta:** vitrine rica (scores AM-4, ações em lote) quando AM-2…4 existirem.
 - [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
 - [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.
 
@@ -95,7 +95,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 4. ~~**UI-3 + UI-4**~~ — DataTable + progresso % com Celery (essencial feito).
 5. ~~**SH-5**~~ (beat `nexus.beat_tick`); **SH-1…SH-4** + lógica no tick.
 6. ~~**AM-1**~~ (colunas `products`); **AM-2…AM-5** (workers + oportunidades).
-7. **UI-1** (resto: modal + worker por tenant) + **UI-2**.
+7. ~~**UI-1**~~ (Meli por tenant + modal); **UI-2** (enriquecer com AM-4…).
 8. **IMG-1…IMG-3**.
 
 ---
