@@ -88,6 +88,8 @@ make status
 
 **Redis no host:** o compose publica Redis em **6380** por padrão (`REDIS_HOST_PORT`) para evitar conflito com Redis local na 6379. Dentro da rede Docker a API usa `redis://redis:6379/0`.
 
+**Celery (filas):** o `docker-compose.yml` inclui o serviço **`worker`** (além de `api` e `redis`). Broker e backend de resultados = `REDIS_URL`. Tarefas: geração em lote (`nexus.campaign_bulk`) e publicação em lote (`nexus.publish_bulk`). A API expõe `POST /campaign/bulk/async` e `POST /campaign/publish/bulk/async` (**202** + `task_id`) e `GET /tasks/{task_id}` (estado `PENDING` / `STARTED` / `SUCCESS` / `FAILURE`). Sem Redis ou sem worker, esses endpoints devolvem **503** e o front faz fallback para os endpoints síncronos.
+
 ## 📊 Endpoints da API
 
 ### Gerar Campanha

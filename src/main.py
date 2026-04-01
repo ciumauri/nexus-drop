@@ -8,7 +8,7 @@ from sqlalchemy import Date, cast, func as sa_func
 # Load environment variables
 load_dotenv()
 
-from src.Application.Services.nexus_orchestrator import NexusOrchestrator
+from celery.result import AsyncResult
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Infrastructure.Auth.supabase_jwt import get_supabase_jwt_secret, is_supabase_jwt_enforced
 from src.Infrastructure.Auth.user_id import resolve_user_id_optional_jwt
@@ -16,10 +16,18 @@ from src.Application.Services.bulk_campaign_service import (
     BULK_MAX_ITEMS,
     run_bulk_for_products,
 )
-from src.Application.UseCases.publish_campaign_usecase import PublishCampaignUseCase, CampaignData, PublishResult
-from src.Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter
-from src.Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter
-from src.Infrastructure.Marketplaces.shopee_adapter import ShopeeAdapter
+from src.Application.UseCases.publish_campaign_usecase import CampaignData, PublishResult
+from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
+from src.Infrastructure.celery_app import app as celery_worker_app
+from src.Infrastructure.celery_tasks import campaign_bulk_task, publish_bulk_task
+from src.Infrastructure.task_owner_store import task_owner_get, task_owner_set
+from src.nexus_runtime import (
+    get_amazon_adapter,
+    get_meli_adapter,
+    get_orchestrator,
+    get_publish_usecase,
+    get_shopee_adapter,
+)
 
 app = FastAPI(
     title="Nexus Drop Global API",
@@ -167,50 +175,25 @@ class BulkPublishCampaignResponse(BaseModel):
     ok: int
 
 
-# Inicialização dos serviços
-orchestrator = NexusOrchestrator(
-    gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui"),
-    groq_api_key=os.getenv("GROQ_API_KEY")
-)
+class TaskAcceptedResponse(BaseModel):
+    task_id: str
+    status: str = "accepted"
+    poll_path: str
 
-# Inicialização dos adaptadores (se as chaves estiverem configuradas)
-meli_adapter = None
-amazon_adapter = None
-shopee_adapter = None
 
-if os.getenv("MELI_ACCESS_TOKEN"):
-    meli_adapter = MercadoLivreAdapter(
-        client_id=os.getenv("MELI_CLIENT_ID", ""),
-        client_secret=os.getenv("MELI_CLIENT_SECRET", ""),
-        access_token=os.getenv("MELI_ACCESS_TOKEN", "")
-    )
+class TaskStatusResponse(BaseModel):
+    task_id: str
+    state: str
+    result: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
 
-if all([
-    os.getenv("AMAZON_REFRESH_TOKEN"),
-    os.getenv("AMAZON_LWA_APP_ID"),
-    os.getenv("AMAZON_LWA_CLIENT_SECRET")
-]):
-    amazon_adapter = AmazonAdapter(
-        refresh_token=os.getenv("AMAZON_REFRESH_TOKEN"),
-        lwa_app_id=os.getenv("AMAZON_LWA_APP_ID"),
-        lwa_client_secret=os.getenv("AMAZON_LWA_CLIENT_SECRET"),
-        aws_access_key=os.getenv("AMAZON_AWS_ACCESS_KEY"),
-        aws_secret_key=os.getenv("AMAZON_AWS_SECRET_KEY"),
-        role_arn=os.getenv("AMAZON_ROLE_ARN"),
-        marketplace_ids=["ATVPDKIKX0DER"]  # USA
-    )
 
-if os.getenv("SHOPEE_PARTNER_ID"):
-    shopee_adapter = ShopeeAdapter(
-        partner_id=os.getenv("SHOPEE_PARTNER_ID"),
-        partner_key=os.getenv("SHOPEE_PARTNER_KEY")
-    )
-
-publish_usecase = PublishCampaignUseCase(
-    meli_adapter=meli_adapter,
-    amazon_adapter=amazon_adapter,
-    shopee_adapter=shopee_adapter
-)
+# Orquestrador e marketplaces (lazy singleton em nexus_runtime.py; partilhado com Celery)
+orchestrator = get_orchestrator()
+publish_usecase = get_publish_usecase()
+meli_adapter = get_meli_adapter()
+amazon_adapter = get_amazon_adapter()
+shopee_adapter = get_shopee_adapter()
 
 @app.get("/")
 def read_root():
@@ -403,6 +386,63 @@ def campaign_bulk(
     )
 
 
+@app.post("/campaign/bulk/async", response_model=TaskAcceptedResponse, status_code=202)
+def campaign_bulk_async(
+    request: BulkCampaignRequest,
+    authorization: Annotated[Optional[str], Header()] = None,
+):
+    """Enfileira geração em lote no Celery. Requer Redis + worker. Estado: GET /tasks/{task_id}."""
+    uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+    ar = campaign_bulk_task.delay(
+        user_id=uid,
+        product_ids=list(request.product_ids),
+        target_markets=list(request.target_markets),
+        publish=request.publish,
+    )
+    if not task_owner_set(ar.id, uid):
+        raise HTTPException(
+            status_code=503,
+            detail="Fila indisponível (REDIS_URL ou Redis). Use POST /campaign/bulk síncrono.",
+        )
+    return TaskAcceptedResponse(
+        task_id=ar.id,
+        poll_path=f"/tasks/{ar.id}",
+    )
+
+
+@app.get("/tasks/{task_id}", response_model=TaskStatusResponse)
+def get_task_status(
+    task_id: str,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Estado de tarefa Celery (só o utilizador que a criou)."""
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    owner = task_owner_get(task_id)
+    if owner is None or owner != uid:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    ar = AsyncResult(task_id, app=celery_worker_app)
+    st = ar.state
+    if st == "SUCCESS":
+        res = ar.result
+        payload: Optional[Dict[str, Any]] = None
+        if isinstance(res, dict):
+            payload = res
+        elif res is not None:
+            payload = {"detail": str(res)}
+        return TaskStatusResponse(task_id=task_id, state=st, result=payload)
+    if st == "FAILURE":
+        err_msg: Optional[str] = None
+        try:
+            err_msg = str(ar.result) if ar.result is not None else None
+        except Exception:
+            err_msg = "Tarefa falhou"
+        if err_msg and len(err_msg) > 2000:
+            err_msg = err_msg[:2000] + "…"
+        return TaskStatusResponse(task_id=task_id, state=st, error=err_msg)
+    return TaskStatusResponse(task_id=task_id, state=st)
+
+
 def _extract_campaign_id(strategy: Any) -> Optional[int]:
     if not isinstance(strategy, dict):
         return None
@@ -573,102 +613,45 @@ def publish_campaign_bulk(
     authorization: Annotated[Optional[str], Header()] = None,
 ):
     """Publica várias campanhas persistidas (dono), na ordem dos IDs (deduplicados)."""
-    from src.Application.Services.bulk_campaign_service import (
-        campaign_orm_to_publish_data,
-        _persist_publications,
-    )
-    from src.Infrastructure.Persistence.database import SessionLocal
-    from src.Infrastructure.Persistence.repositories import CampaignRepository
-
     uid = resolve_user_id_optional_jwt(authorization, request.user_id)
     ids = list(dict.fromkeys(request.campaign_ids))
-    if len(ids) > BULK_MAX_ITEMS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"No máximo {BULK_MAX_ITEMS} campanhas por pedido.",
-        )
-
-    out: List[BulkPublishItemResponse] = []
-    db = SessionLocal()
     try:
-        cr = CampaignRepository(db)
-        for cid in ids:
-            row = cr.get_by_id_with_product(campaign_id=cid, user_id=uid)
-            if row is None:
-                out.append(
-                    BulkPublishItemResponse(
-                        campaign_id=cid,
-                        success=False,
-                        error="Campanha não encontrada.",
-                    )
-                )
-                continue
-            campaign, product = row
-            try:
-                pdata = campaign_orm_to_publish_data(
-                    campaign, product, request.target_markets
-                )
-                pub_results = publish_usecase.execute(pdata)
-            except Exception as e:
-                out.append(
-                    BulkPublishItemResponse(
-                        campaign_id=cid,
-                        success=False,
-                        error=str(e),
-                    )
-                )
-                continue
-            attempted = len(pub_results)
-            ok_n = sum(1 for r in pub_results if r.success)
-            if attempted == 0:
-                out.append(
-                    BulkPublishItemResponse(
-                        campaign_id=cid,
-                        success=False,
-                        error="Nenhum marketplace configurado para os mercados pedidos.",
-                    )
-                )
-                continue
-            try:
-                _persist_publications(uid, cid, pub_results)
-            except Exception:
-                pass
-            errs = [
-                f"{r.marketplace}: {r.error or 'erro'}"
-                for r in pub_results
-                if not r.success
-            ]
-            err_msg = "; ".join(errs)[:500] if errs else None
-            out.append(
-                BulkPublishItemResponse(
-                    campaign_id=cid,
-                    success=(ok_n == attempted),
-                    error=err_msg,
-                    marketplaces_attempted=attempted,
-                    marketplaces_ok=ok_n,
-                )
-            )
-    finally:
-        db.close()
-
-    ok_count = sum(1 for r in out if r.success)
-    failed = [r for r in out if not r.success]
-    log_nexus_activity(
-        uid,
-        f"Publicação em lote: {ok_count}/{len(out)} campanhas OK",
-        "success" if ok_count == len(out) and out else "warning",
-        {
-            "source": "campaign/publish/bulk",
-            "total": len(out),
-            "ok_count": ok_count,
-            "failed": [
-                {"campaign_id": r.campaign_id, "error": (r.error or "")[:300]}
-                for r in failed[:25]
-            ],
-        },
+        raw = run_publish_bulk_for_user(
+            user_id=uid,
+            campaign_ids=ids,
+            target_markets=request.target_markets,
+            publish_usecase=publish_usecase,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return BulkPublishCampaignResponse(
+        results=[BulkPublishItemResponse(**r) for r in raw["results"]],
+        total=raw["total"],
+        ok=raw["ok"],
     )
 
-    return BulkPublishCampaignResponse(results=out, total=len(out), ok=ok_count)
+
+@app.post("/campaign/publish/bulk/async", response_model=TaskAcceptedResponse, status_code=202)
+def publish_campaign_bulk_async(
+    request: BulkPublishCampaignRequest,
+    authorization: Annotated[Optional[str], Header()] = None,
+):
+    """Enfileira publicação em lote no Celery. Poll GET /tasks/{task_id}."""
+    uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+    ar = publish_bulk_task.delay(
+        user_id=uid,
+        campaign_ids=list(dict.fromkeys(request.campaign_ids)),
+        target_markets=list(request.target_markets),
+    )
+    if not task_owner_set(ar.id, uid):
+        raise HTTPException(
+            status_code=503,
+            detail="Fila indisponível (REDIS_URL ou Redis). Use POST /campaign/publish/bulk síncrono.",
+        )
+    return TaskAcceptedResponse(
+        task_id=ar.id,
+        poll_path=f"/tasks/{ar.id}",
+    )
 
 
 @app.get("/product/list")

@@ -10,6 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
+import { postCampaignBulkWithQueue } from "@/lib/nexus-bulk-async";
 
 type ProductListItem = {
   product_id: number;
@@ -127,24 +128,15 @@ export default function Page() {
     setBulkMessage(null);
     try {
       const auth = await getNexusAuthHeaders();
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        ...auth,
-      };
-      const body: Record<string, unknown> = {
-        product_ids: Array.from(selected),
-        target_markets: ["MELI"],
-        publish: bulkPublish,
-      };
-      if (!auth.Authorization) body.user_id = userId;
-      const res = await fetch("/api/nexus/campaign/bulk", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      });
-      const text = await res.text();
-      if (!res.ok) throw new Error(text || res.statusText);
-      const json = JSON.parse(text) as BulkCampaignResponse;
+      const json = (await postCampaignBulkWithQueue({
+        headers: auth,
+        body: {
+          product_ids: Array.from(selected),
+          target_markets: ["MELI"],
+          publish: bulkPublish,
+        },
+        userId,
+      })) as BulkCampaignResponse;
       const failed = (json.results ?? []).filter((r) => !r.success);
       const lines: string[] = [
         `${json.ok}/${json.total} campanhas geradas${bulkPublish ? " (com tentativa de publicação)" : ""}.`,
@@ -176,7 +168,7 @@ export default function Page() {
           Meus produtos
         </h1>
         <p className="text-sm text-muted-foreground">
-          Produtos persistidos nas campanhas. Selecione linhas e gere novas campanhas em lote; opcionalmente tente publicar no Meli (requer token MELI na API).
+          Produtos persistidos nas campanhas. O lote usa fila Celery quando Redis + worker estão ativos; caso contrário corre síncrono na API. Opcional: publicar no Meli (token MELI na API).
         </p>
       </div>
       <Card>

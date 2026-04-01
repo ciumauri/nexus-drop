@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
+import { postPublishBulkWithQueue } from "@/lib/nexus-bulk-async";
 
 type CampaignListItem = {
   campaign_id: number;
@@ -128,23 +129,14 @@ export default function CampaignsPage() {
     setBulkMessage(null);
     try {
       const auth = await getNexusAuthHeaders();
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        ...auth,
-      };
-      const body: Record<string, unknown> = {
-        campaign_ids: Array.from(selected),
-        target_markets: ["MELI"],
-      };
-      if (!auth.Authorization) body.user_id = userId;
-      const res = await fetch("/api/nexus/campaign/publish/bulk", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
+      const json = await postPublishBulkWithQueue({
+        headers: auth,
+        body: {
+          campaign_ids: Array.from(selected),
+          target_markets: ["MELI"],
+        },
+        userId,
       });
-      const text = await res.text();
-      if (!res.ok) throw new Error(text || res.statusText);
-      const json = JSON.parse(text) as BulkPublishResponse;
       const failed = (json.results ?? []).filter((r) => !r.success);
       const lines: string[] = [
         `Publicação em lote: ${json.ok}/${json.total} campanhas com sucesso em todos os marketplaces tentados.`,
@@ -173,7 +165,7 @@ export default function CampaignsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Campanhas</h1>
           <p className="text-sm text-muted-foreground">
-            Gerencie anúncios gerados com os 7 pecados. Selecione várias linhas para publicar no Meli em lote (API com token MELI).
+            Selecione linhas para publicar no Meli em lote (Celery + Redis quando disponível; senão pedido síncrono). Requer token MELI na API.
           </p>
         </div>
         <Link href="/campaigns/new">
