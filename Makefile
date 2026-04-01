@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk logs health
 
 # Default target
 help:
@@ -11,6 +11,7 @@ help:
 	@echo "  worker-local - Celery no host (REDIS_URL no .env; ex. localhost:6380)"
 	@echo "  dev-tools  - Start dev with tools (redis-commander)"
 	@echo "  test       - Run tests"
+	@echo "  test-bulk  - Limites bulk / fila (BP-5, pytest local)"
 	@echo "  lint       - Run code linting"
 	@echo "  format     - Format code with black"
 	@echo ""
@@ -76,6 +77,9 @@ test:
 
 test-local:
 	@pytest tests/ -q
+
+test-bulk:
+	@pytest tests/test_bulk_queue_limits.py tests/test_bulk_idempotency.py -q
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."

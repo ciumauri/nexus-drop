@@ -30,7 +30,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 | BP-2 | Para cada ID: invocar geração de copy (28 variações / fluxo atual) em **paralelo controlado** (semelhante, pool/async) | **`ThreadPoolExecutor`** em `bulk_campaign_service` / `bulk_publish_service`; `NEXUS_BULK_CONCURRENCY` (defeito 3, teto 8); um `NexusOrchestrator` por thread na geração em lote. |
 | BP-3 | Disparar **adaptadores** Meli, Amazon, Shopee para todos os itens com credenciais válidas | Reutilizar camada `Infrastructure` existente |
 | BP-4 | Endpoint `POST /campaign/bulk` (ou `/publish/bulk`) com payload validado + idempotência | **Em produção:** bulk síncrono + **async com idempotência** (`Idempotency-Key` + fingerprint). Falta: testes de carga (BP-5). |
-| BP-5 | Testes de carga mínimos (N pequeno, N=50 alvo) e limites de fila | Evitar OOM no worker |
+| BP-5 | Testes de carga mínimos (N pequeno, N=50 alvo) e limites de fila | **Parcial:** `tests/test_bulk_queue_limits.py` — teto `BULK_MAX_ITEMS` (30), teto de workers (`NEXUS_BULK_CONCURRENCY` / cap 8), rejeição Pydantic >30 IDs. Carga N=50 real: usar `pytest` + mocks ou job manual contra staging. |
 
 ### C. Sincronização de estoque e preço (self-healing)
 

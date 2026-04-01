@@ -331,6 +331,7 @@ make dev-down          # Parar ambiente dev
 make dev-tools        # Com Redis-Commander (+ tools)
 make test             # Rodar testes (no container)
 make test-local       # Rodar pytest na máquina: pytest tests/
+make test-bulk        # Limites bulk/fila + fingerprints (BP-5)
 make lint             # Linting do código
 make format           # Formatar código
 
