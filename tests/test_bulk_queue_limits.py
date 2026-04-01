@@ -82,3 +82,11 @@ def test_run_bulk_for_products_rejects_too_many_ids():
             orchestrator=orch,
             publish_usecase=pub,
         )
+
+
+def test_celery_bulk_tasks_time_limits_ordered():
+    """soft_time_limit ≤ time_limit (evita jobs infinitos no worker; configurável por env)."""
+    from src.Infrastructure.celery_tasks import campaign_bulk_task, publish_bulk_task
+
+    assert 0 < campaign_bulk_task.soft_time_limit <= campaign_bulk_task.time_limit
+    assert 0 < publish_bulk_task.soft_time_limit <= publish_bulk_task.time_limit

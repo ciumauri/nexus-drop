@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List
 
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
@@ -10,7 +11,16 @@ from src.Infrastructure.celery_app import app as celery_app
 from src.nexus_runtime import get_orchestrator, get_publish_usecase
 
 
-@celery_app.task(bind=True, name="nexus.campaign_bulk")
+def _sec(env_name: str, default: str) -> int:
+    return int(os.getenv(env_name, default))
+
+
+@celery_app.task(
+    bind=True,
+    name="nexus.campaign_bulk",
+    soft_time_limit=_sec("NEXUS_CELERY_CAMPAIGN_BULK_SOFT_LIMIT", "3600"),
+    time_limit=_sec("NEXUS_CELERY_CAMPAIGN_BULK_TIME_LIMIT", "3900"),
+)
 def campaign_bulk_task(
     self,
     user_id: str,
@@ -44,7 +54,12 @@ def campaign_bulk_task(
     }
 
 
-@celery_app.task(bind=True, name="nexus.publish_bulk")
+@celery_app.task(
+    bind=True,
+    name="nexus.publish_bulk",
+    soft_time_limit=_sec("NEXUS_CELERY_PUBLISH_BULK_SOFT_LIMIT", "1200"),
+    time_limit=_sec("NEXUS_CELERY_PUBLISH_BULK_TIME_LIMIT", "1500"),
+)
 def publish_bulk_task(
     self,
     user_id: str,
