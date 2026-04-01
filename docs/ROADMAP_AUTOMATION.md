@@ -26,8 +26,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 | ID | Task | Notas |
 |----|------|--------|
-| BP-1 | **`BulkPublishService`** (FastAPI): entrada = lista de IDs (produtos/campanhas) + `user_id` + marketplaces ativos | **Parcial:** Celery + Redis; `POST …/bulk/async` enfileira; worker executa `run_bulk_for_products` / `run_publish_bulk_for_user`. Falta: paralelismo fino por item (BP-2), idempotência explícita. |
-| BP-2 | Para cada ID: invocar geração de copy (28 variações / fluxo atual) em **paralelo controlado** (semelhante, pool/async) | Encaixar em `NexusOrchestrator` / novo módulo |
+| BP-1 | **`BulkPublishService`** (FastAPI): entrada = lista de IDs (produtos/campanhas) + `user_id` + marketplaces ativos | **Parcial:** Celery + Redis; `POST …/bulk/async` enfileira; worker executa `run_bulk_for_products` / `run_publish_bulk_for_user` (com paralelismo BP-2). Falta: idempotência explícita. |
+| BP-2 | Para cada ID: invocar geração de copy (28 variações / fluxo atual) em **paralelo controlado** (semelhante, pool/async) | **`ThreadPoolExecutor`** em `bulk_campaign_service` / `bulk_publish_service`; `NEXUS_BULK_CONCURRENCY` (defeito 3, teto 8); um `NexusOrchestrator` por thread na geração em lote. |
 | BP-3 | Disparar **adaptadores** Meli, Amazon, Shopee para todos os itens com credenciais válidas | Reutilizar camada `Infrastructure` existente |
 | BP-4 | Endpoint `POST /campaign/bulk` (ou `/publish/bulk`) com payload validado + idempotência | **Em produção no repo:** `POST /campaign/bulk` (produtos→campanhas), `POST /campaign/publish/bulk` (campanhas persistidas); proxy Next; **idempotência / fila async** ainda em aberto (BP-1/BP-5). |
 | BP-5 | Testes de carga mínimos (N pequeno, N=50 alvo) e limites de fila | Evitar OOM no worker |

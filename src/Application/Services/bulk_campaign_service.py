@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -15,7 +17,18 @@ from src.Infrastructure.Persistence.models import Campaign, Product
 
 
 BULK_MAX_ITEMS = 30
+BULK_CONCURRENCY_CAP = 8
 _PLACEHOLDER_IMAGE = "https://placehold.co/600x600/png?text=Nexus+Drop"
+
+
+def bulk_parallel_max_workers(num_items: int) -> int:
+    """Paralelismo em lote (BP-2). `NEXUS_BULK_CONCURRENCY` (defeito 3), teto 8."""
+    raw = (os.getenv("NEXUS_BULK_CONCURRENCY") or "3").strip()
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 3
+    return max(1, min(n, BULK_CONCURRENCY_CAP, max(1, num_items)))
 
 
 @dataclass
@@ -127,6 +140,50 @@ def _persist_publications(
         db.close()
 
 
+def _process_bulk_product_item(
+    *,
+    user_id: str,
+    product_id: int,
+    target_markets: List[str],
+    publish: bool,
+    orchestrator: NexusOrchestrator,
+    publish_usecase: PublishCampaignUseCase,
+) -> BulkItemResult:
+    row = BulkItemResult(product_id=product_id)
+    try:
+        campaign = orchestrator.generate_campaign(
+            {
+                "existing_product_id": product_id,
+                "user_id": user_id,
+                "target_markets": target_markets,
+                "persist": True,
+                "aliexpress_description": "",
+            }
+        )
+        cid = _extract_campaign_id(campaign.get("strategy"))
+        row.campaign_id = cid
+        row.success = cid is not None
+
+        if publish and cid is not None:
+            pdata = _campaign_dict_to_publish_data(campaign, target_markets)
+            pub_results = publish_usecase.execute(pdata)
+            row.published = sum(1 for r in pub_results if r.success)
+            try:
+                _persist_publications(user_id, cid, pub_results)
+            except Exception:
+                pass
+            if any(not r.success for r in pub_results):
+                row.error = "; ".join(
+                    f"{r.marketplace}: {r.error or 'erro'}"
+                    for r in pub_results
+                    if not r.success
+                )
+    except Exception as e:
+        row.success = False
+        row.error = str(e)
+    return row
+
+
 def run_bulk_for_products(
     *,
     user_id: str,
@@ -143,39 +200,49 @@ def run_bulk_for_products(
         raise ValueError("product_ids não pode ser vazio.")
 
     summary = BulkRunSummary()
+    workers = bulk_parallel_max_workers(len(ids))
 
-    for pid in ids:
-        row = BulkItemResult(product_id=pid)
-        try:
-            campaign = orchestrator.generate_campaign(
-                {
-                    "existing_product_id": pid,
-                    "user_id": user_id,
-                    "target_markets": target_markets,
-                    "persist": True,
-                    "aliexpress_description": "",
-                }
+    if workers <= 1:
+        for pid in ids:
+            summary.results.append(
+                _process_bulk_product_item(
+                    user_id=user_id,
+                    product_id=pid,
+                    target_markets=target_markets,
+                    publish=publish,
+                    orchestrator=orchestrator,
+                    publish_usecase=publish_usecase,
+                )
             )
-            cid = _extract_campaign_id(campaign.get("strategy"))
-            row.campaign_id = cid
-            row.success = cid is not None
+    else:
 
-            if publish and cid is not None:
-                pdata = _campaign_dict_to_publish_data(campaign, target_markets)
-                pub_results = publish_usecase.execute(pdata)
-                row.published = sum(1 for r in pub_results if r.success)
+        def _task(pid: int) -> BulkItemResult:
+            # Orquestrador dedicado por thread (evita estado partilhado nas chamadas à IA).
+            thread_orch = NexusOrchestrator(
+                gemini_api_key=os.getenv("GEMINI_API_KEY", "sua_key_aqui"),
+                groq_api_key=os.getenv("GROQ_API_KEY"),
+            )
+            return _process_bulk_product_item(
+                user_id=user_id,
+                product_id=pid,
+                target_markets=target_markets,
+                publish=publish,
+                orchestrator=thread_orch,
+                publish_usecase=publish_usecase,
+            )
+
+        by_pid: Dict[int, BulkItemResult] = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            future_to_pid = {pool.submit(_task, pid): pid for pid in ids}
+            for fut in as_completed(future_to_pid):
+                pid = future_to_pid[fut]
                 try:
-                    _persist_publications(user_id, cid, pub_results)
-                except Exception:
-                    pass
-                if any(not r.success for r in pub_results):
-                    row.error = "; ".join(
-                        f"{r.marketplace}: {r.error or 'erro'}" for r in pub_results if not r.success
+                    by_pid[pid] = fut.result()
+                except Exception as e:
+                    by_pid[pid] = BulkItemResult(
+                        product_id=pid, success=False, error=str(e)
                     )
-        except Exception as e:
-            row.success = False
-            row.error = str(e)
-        summary.results.append(row)
+        summary.results = [by_pid[pid] for pid in ids]
 
     failed: List[Dict[str, Any]] = []
     for r in summary.results:
