@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down prod build clean test logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local logs health
 
 # Default target
 help:
@@ -7,6 +7,8 @@ help:
 	@echo "Development Commands:"
 	@echo "  dev        - Start development environment"
 	@echo "  dev-down   - Stop development environment"
+	@echo "  dev-worker - Dev compose com perfil worker (Celery isolado)"
+	@echo "  worker-local - Celery no host (REDIS_URL no .env; ex. localhost:6380)"
 	@echo "  dev-tools  - Start dev with tools (redis-commander)"
 	@echo "  test       - Run tests"
 	@echo "  lint       - Run code linting"
@@ -40,6 +42,11 @@ dev-down:
 dev-worker:
 	@echo "⚙️  Starting development with worker..."
 	docker-compose -f docker-compose.yml -f docker-compose.dev.yml --profile worker up
+
+# Celery no processo local (API pode estar em Docker ou outro terminal). Requer: pip install -r requirements.txt
+worker-local:
+	@echo "⚙️  Celery worker (concurrency=2). Ajuste REDIS_URL se Redis estiver na porta 6380 (compose)."
+	celery -A src.Infrastructure.celery_app:app worker --loglevel=info --concurrency=2
 
 # Production
 prod:

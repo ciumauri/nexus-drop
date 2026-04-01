@@ -88,7 +88,7 @@ make status
 
 **Redis no host:** o compose publica Redis em **6380** por padrão (`REDIS_HOST_PORT`) para evitar conflito com Redis local na 6379. Dentro da rede Docker a API usa `redis://redis:6379/0`.
 
-**Celery (filas):** o `docker-compose.yml` inclui o serviço **`worker`** (além de `api` e `redis`). Broker e backend de resultados = `REDIS_URL`. Tarefas: geração em lote (`nexus.campaign_bulk`) e publicação em lote (`nexus.publish_bulk`). A API expõe `POST /campaign/bulk/async` e `POST /campaign/publish/bulk/async` (**202** + `task_id`) e `GET /tasks/{task_id}` (estado `PENDING` / `STARTED` / `SUCCESS` / `FAILURE`). Sem Redis ou sem worker, esses endpoints devolvem **503** e o front faz fallback para os endpoints síncronos.
+**Celery (filas):** o `docker-compose.yml` inclui o serviço **`worker`** (além de `api` e `redis`). Broker e backend de resultados = `REDIS_URL`. Tarefas: geração em lote (`nexus.campaign_bulk`) e publicação em lote (`nexus.publish_bulk`). A API expõe `POST /campaign/bulk/async` e `POST /campaign/publish/bulk/async` (**202** + `task_id`) e `GET /tasks/{task_id}` (estado `PENDING` / `STARTED` / `SUCCESS` / `FAILURE`). Sem Redis ou sem worker, esses endpoints devolvem **503** e o front faz fallback para os endpoints síncronos. **`GET /health`** inclui `redis_ping` e `celery_broker` (`reachable` / `unreachable` / `missing`). Worker fora do Docker: `make worker-local` (alinhado com `REDIS_URL`, p.ex. `redis://localhost:6380/0` se usar o Redis do compose).
 
 ## 📊 Endpoints da API
 
@@ -347,7 +347,8 @@ make db-shell         # Lembrete: Supabase SQL Editor / psql $$DATABASE_URL
 # Utilitários
 make logs             # Ver logs
 make shell            # Shell do container
-make health           # Health check
+make health           # Health check (curl /health; vê redis_ping / celery_broker)
+make worker-local     # Celery no host (REDIS_URL no .env)
 make clean            # Limpar containers
 make status           # Status dos serviços
 ```

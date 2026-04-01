@@ -718,15 +718,34 @@ def list_publications(
     finally:
         db.close()
 
+
+def _redis_health_status() -> str:
+    """URL configurada + ping rápido (broker Celery / cache)."""
+    url = (os.getenv("REDIS_URL") or "").strip()
+    if not url:
+        return "missing"
+    try:
+        import redis as redis_lib
+
+        r = redis_lib.from_url(url, socket_connect_timeout=2, decode_responses=False)
+        r.ping()
+        return "reachable"
+    except Exception:
+        return "unreachable"
+
+
 @app.get("/health")
 def health_check():
     """Health check do sistema"""
+    broker = _redis_health_status()
     return {
         "status": "healthy",
         "services": {
             "api": "operational",
             "gemini": "configured" if os.getenv("GEMINI_API_KEY") else "missing",
             "redis": "configured" if os.getenv("REDIS_URL") else "missing",
+            "redis_ping": broker,
+            "celery_broker": broker,
             "database": "configured" if os.getenv("DATABASE_URL") else "missing",
             "activity_logs": (
                 "configured"
