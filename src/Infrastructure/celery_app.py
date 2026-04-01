@@ -17,6 +17,8 @@ app = Celery(
     backend=_redis,
 )
 
+_prefetch = int(os.getenv("CELERY_WORKER_PREFETCH_MULTIPLIER", "1"))
+
 app.conf.update(
     task_serializer="json",
     result_serializer="json",
@@ -27,6 +29,10 @@ app.conf.update(
     result_expires=86400,
     task_default_queue="nexus",
     beat_schedule={},
+    # Tarefas longas (IA): uma mensagem por processo worker; reentrega se o worker cair.
+    worker_prefetch_multiplier=max(1, min(_prefetch, 32)),
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
 )
 
 # Regista tarefas (evita import circular com include=)

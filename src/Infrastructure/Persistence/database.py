@@ -1,7 +1,7 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.ext.declarative import declarative_base
 import os
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 def _normalize_database_url(url: str) -> str:
     """Supabase: acrescenta sslmode=require se faltar (pooler 6543 ou direct 5432). Sem pgbouncer=true."""

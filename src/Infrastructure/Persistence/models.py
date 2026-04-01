@@ -1,8 +1,7 @@
 from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, JSON
-from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.sql import func
 
-Base = declarative_base()
+from .database import Base
 
 class Product(Base):
     __tablename__ = "products"
