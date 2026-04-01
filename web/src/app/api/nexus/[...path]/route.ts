@@ -13,6 +13,8 @@ async function proxy(req: NextRequest, segments: string[]) {
   if (auth) headers.set("authorization", auth);
   const ct = req.headers.get("content-type");
   if (ct) headers.set("content-type", ct);
+  const idem = req.headers.get("idempotency-key");
+  if (idem) headers.set("Idempotency-Key", idem);
 
   const init: RequestInit = {
     method: req.method,

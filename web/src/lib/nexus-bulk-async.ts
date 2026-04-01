@@ -13,22 +13,30 @@ export async function postCampaignBulkWithQueue(options: {
   headers: Record<string, string>;
   body: Record<string, unknown>;
   userId: string;
+  /** Opcional: mesmo valor em reenvios evita fila duplicada (24h no servidor). */
+  idempotencyKey?: string;
 }): Promise<{ ok: number; total: number; results: unknown[] }> {
-  const { headers, body, userId } = options;
+  const { headers, body, userId, idempotencyKey } = options;
   const auth = { ...headers };
   const payload = { ...body };
   if (!auth.Authorization) payload.user_id = userId;
 
+  const reqHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...auth,
+  };
+  if (idempotencyKey) reqHeaders["Idempotency-Key"] = idempotencyKey;
+
   let res = await fetch("/api/nexus/campaign/bulk/async", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...auth },
+    headers: reqHeaders,
     body: JSON.stringify(payload),
   });
 
   if (res.status === 503) {
     const sync = await fetch("/api/nexus/campaign/bulk", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...auth },
+      headers: reqHeaders,
       body: JSON.stringify(payload),
     });
     if (!sync.ok) throw new Error(await sync.text());
@@ -65,6 +73,7 @@ export async function postPublishBulkWithQueue(options: {
   headers: Record<string, string>;
   body: Record<string, unknown>;
   userId: string;
+  idempotencyKey?: string;
 }): Promise<{
   ok: number;
   total: number;
@@ -76,21 +85,27 @@ export async function postPublishBulkWithQueue(options: {
     marketplaces_ok?: number;
   }[];
 }> {
-  const { headers, body, userId } = options;
+  const { headers, body, userId, idempotencyKey } = options;
   const auth = { ...headers };
   const payload = { ...body };
   if (!auth.Authorization) payload.user_id = userId;
 
+  const reqHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...auth,
+  };
+  if (idempotencyKey) reqHeaders["Idempotency-Key"] = idempotencyKey;
+
   let res = await fetch("/api/nexus/campaign/publish/bulk/async", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...auth },
+    headers: reqHeaders,
     body: JSON.stringify(payload),
   });
 
   if (res.status === 503) {
     const sync = await fetch("/api/nexus/campaign/publish/bulk", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...auth },
+      headers: reqHeaders,
       body: JSON.stringify(payload),
     });
     if (!sync.ok) throw new Error(await sync.text());

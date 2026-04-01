@@ -20,6 +20,13 @@ from src.Application.UseCases.publish_campaign_usecase import CampaignData, Publ
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
 from src.Infrastructure.celery_app import app as celery_worker_app
 from src.Infrastructure.celery_tasks import campaign_bulk_task, publish_bulk_task
+from src.Infrastructure.bulk_idempotency import (
+    campaign_bulk_fingerprint,
+    lookup_bulk_task_id,
+    normalize_idempotency_key,
+    publish_bulk_fingerprint,
+    store_bulk_task_mapping,
+)
 from src.Infrastructure.task_owner_store import task_owner_get, task_owner_set
 from src.nexus_runtime import (
     get_amazon_adapter,
@@ -179,6 +186,10 @@ class TaskAcceptedResponse(BaseModel):
     task_id: str
     status: str = "accepted"
     poll_path: str
+    reused: bool = Field(
+        default=False,
+        description="True se este task_id já existia (Idempotency-Key ou dedup por corpo recente).",
+    )
 
 
 class TaskStatusResponse(BaseModel):
@@ -390,9 +401,33 @@ def campaign_bulk(
 def campaign_bulk_async(
     request: BulkCampaignRequest,
     authorization: Annotated[Optional[str], Header()] = None,
+    idempotency_key: Annotated[
+        Optional[str],
+        Header(alias="Idempotency-Key", convert_underscores=False),
+    ] = None,
 ):
     """Enfileira geração em lote no Celery. Requer Redis + worker. Estado: GET /tasks/{task_id}."""
     uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+    idem = normalize_idempotency_key(idempotency_key)
+    fp = campaign_bulk_fingerprint(
+        uid,
+        list(request.product_ids),
+        list(request.target_markets),
+        request.publish,
+    )
+    existing = lookup_bulk_task_id(
+        user_id=uid,
+        kind="campaign_bulk",
+        idempotency_key=idem,
+        body_fingerprint=fp,
+    )
+    if existing:
+        task_owner_set(existing, uid)
+        return TaskAcceptedResponse(
+            task_id=existing,
+            poll_path=f"/tasks/{existing}",
+            reused=True,
+        )
     ar = campaign_bulk_task.delay(
         user_id=uid,
         product_ids=list(request.product_ids),
@@ -404,6 +439,13 @@ def campaign_bulk_async(
             status_code=503,
             detail="Fila indisponível (REDIS_URL ou Redis). Use POST /campaign/bulk síncrono.",
         )
+    store_bulk_task_mapping(
+        user_id=uid,
+        kind="campaign_bulk",
+        task_id=ar.id,
+        idempotency_key=idem,
+        body_fingerprint=fp,
+    )
     return TaskAcceptedResponse(
         task_id=ar.id,
         poll_path=f"/tasks/{ar.id}",
@@ -635,12 +677,32 @@ def publish_campaign_bulk(
 def publish_campaign_bulk_async(
     request: BulkPublishCampaignRequest,
     authorization: Annotated[Optional[str], Header()] = None,
+    idempotency_key: Annotated[
+        Optional[str],
+        Header(alias="Idempotency-Key", convert_underscores=False),
+    ] = None,
 ):
     """Enfileira publicação em lote no Celery. Poll GET /tasks/{task_id}."""
     uid = resolve_user_id_optional_jwt(authorization, request.user_id)
+    cids = list(dict.fromkeys(request.campaign_ids))
+    idem = normalize_idempotency_key(idempotency_key)
+    fp = publish_bulk_fingerprint(uid, cids, list(request.target_markets))
+    existing = lookup_bulk_task_id(
+        user_id=uid,
+        kind="publish_bulk",
+        idempotency_key=idem,
+        body_fingerprint=fp,
+    )
+    if existing:
+        task_owner_set(existing, uid)
+        return TaskAcceptedResponse(
+            task_id=existing,
+            poll_path=f"/tasks/{existing}",
+            reused=True,
+        )
     ar = publish_bulk_task.delay(
         user_id=uid,
-        campaign_ids=list(dict.fromkeys(request.campaign_ids)),
+        campaign_ids=cids,
         target_markets=list(request.target_markets),
     )
     if not task_owner_set(ar.id, uid):
@@ -648,6 +710,13 @@ def publish_campaign_bulk_async(
             status_code=503,
             detail="Fila indisponível (REDIS_URL ou Redis). Use POST /campaign/publish/bulk síncrono.",
         )
+    store_bulk_task_mapping(
+        user_id=uid,
+        kind="publish_bulk",
+        task_id=ar.id,
+        idempotency_key=idem,
+        body_fingerprint=fp,
+    )
     return TaskAcceptedResponse(
         task_id=ar.id,
         poll_path=f"/tasks/{ar.id}",
