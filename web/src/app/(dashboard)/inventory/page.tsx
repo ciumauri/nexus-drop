@@ -10,6 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
+import { InventoryDataTable } from "@/components/nexus/inventory-data-table";
 import {
   newBulkIdempotencyKey,
   postCampaignBulkWithQueue,
@@ -48,6 +49,11 @@ export default function Page() {
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
   const [bulkPublish, setBulkPublish] = useState(false);
+  /** Durante fila async: percentagem e texto (Celery PROGRESS). */
+  const [bulkTaskProgress, setBulkTaskProgress] = useState<{
+    percent: number;
+    detail: string;
+  } | null>(null);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -129,6 +135,7 @@ export default function Page() {
     if (!userId || selected.size === 0) return;
     setBulkLoading(true);
     setBulkMessage(null);
+    setBulkTaskProgress(null);
     const idempotencyKey = newBulkIdempotencyKey();
     try {
       const auth = await getNexusAuthHeaders();
@@ -141,6 +148,15 @@ export default function Page() {
         },
         userId,
         idempotencyKey,
+        onProgress: (snap) => {
+          if (snap.progress != null) {
+            const detail =
+              snap.current != null && snap.total != null
+                ? `${snap.current}/${snap.total} produtos • ${snap.state}`
+                : snap.state;
+            setBulkTaskProgress({ percent: snap.progress, detail });
+          }
+        },
       })) as BulkCampaignResponse;
       const failed = (json.results ?? []).filter((r) => !r.success);
       const lines: string[] = [
@@ -163,6 +179,7 @@ export default function Page() {
       setBulkMessage(e instanceof Error ? e.message : "Erro no lote.");
     } finally {
       setBulkLoading(false);
+      setBulkTaskProgress(null);
     }
   }, [userId, selected, clearSelection, bulkPublish]);
 
@@ -173,7 +190,7 @@ export default function Page() {
           Meus produtos
         </h1>
         <p className="text-sm text-muted-foreground">
-          Produtos persistidos nas campanhas. O lote usa fila Celery quando Redis + worker estão ativos; caso contrário corre síncrono na API. Opcional: publicar no Meli (token MELI na API).
+          Tabela com ordenação e filtro por nome. O lote usa fila Celery quando Redis + worker estão ativos; com fila ativa vês progresso aproximado por item. Opcional: publicar no Meli (token MELI na API).
         </p>
       </div>
       <Card>
@@ -246,10 +263,18 @@ export default function Page() {
               </div>
               {bulkLoading ? (
                 <div className="space-y-1">
-                  <Progress indeterminate aria-label="A processar lote no servidor" />
+                  {bulkTaskProgress != null ? (
+                    <Progress
+                      value={bulkTaskProgress.percent}
+                      aria-label="Progresso do lote na fila"
+                    />
+                  ) : (
+                    <Progress indeterminate aria-label="A processar lote no servidor" />
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    A processar {selected.size}{" "}
-                    {selected.size === 1 ? "produto" : "produtos"}… (IA e opcionalmente Meli)
+                    {bulkTaskProgress != null
+                      ? bulkTaskProgress.detail
+                      : `A processar ${selected.size} ${selected.size === 1 ? "produto" : "produtos"}… (IA e opcionalmente Meli)`}
                   </p>
                 </div>
               ) : null}
@@ -261,62 +286,11 @@ export default function Page() {
                   </p>
                 </div>
               ) : null}
-              {rows.map((p) => (
-                <div
-                  key={p.product_id}
-                  className="rounded-lg border border-border/80 bg-muted/20 p-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
-                      <input
-                        type="checkbox"
-                        className="mt-1 size-4 shrink-0 rounded border-input"
-                        checked={selected.has(p.product_id)}
-                        onChange={() => toggleSelected(p.product_id)}
-                      />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium truncate">{p.name}</span>
-                          {p.status ? (
-                            <Badge variant="secondary" className="font-normal">
-                              {p.status}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          #{p.product_id}
-                          {p.created_at
-                            ? ` • ${new Date(p.created_at).toLocaleString("pt-BR", {
-                                dateStyle: "short",
-                                timeStyle: "short",
-                              })}`
-                            : ""}
-                          {typeof p.cost_usd === "number" ? ` • USD ${p.cost_usd}` : ""}
-                        </div>
-                        {p.prices ? (
-                          <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                            {Object.entries(p.prices).map(([cur, val]) => (
-                              <Badge key={cur} variant="outline">
-                                {cur}{" "}
-                                {typeof val === "number" ? val.toFixed(2) : String(val)}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    </label>
-                    {p.aliexpress_url ? (
-                      <Link
-                        className="text-xs text-primary underline underline-offset-4"
-                        href={p.aliexpress_url}
-                        target="_blank"
-                      >
-                        AliExpress
-                      </Link>
-                    ) : null}
-                  </div>
-                </div>
-              ))}
+              <InventoryDataTable
+                data={rows}
+                selected={selected}
+                onToggle={toggleSelected}
+              />
             </div>
           )}
         </CardContent>

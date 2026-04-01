@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
+import { CampaignsDataTable } from "@/components/nexus/campaigns-data-table";
 import {
   newBulkIdempotencyKey,
   postPublishBulkWithQueue,
@@ -51,6 +52,10 @@ export default function CampaignsPage() {
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
+  const [bulkTaskProgress, setBulkTaskProgress] = useState<{
+    percent: number;
+    detail: string;
+  } | null>(null);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -130,6 +135,7 @@ export default function CampaignsPage() {
     if (!userId || selected.size === 0) return;
     setBulkLoading(true);
     setBulkMessage(null);
+    setBulkTaskProgress(null);
     const idempotencyKey = newBulkIdempotencyKey();
     try {
       const auth = await getNexusAuthHeaders();
@@ -141,6 +147,15 @@ export default function CampaignsPage() {
         },
         userId,
         idempotencyKey,
+        onProgress: (snap) => {
+          if (snap.progress != null) {
+            const detail =
+              snap.current != null && snap.total != null
+                ? `${snap.current}/${snap.total} campanhas • ${snap.state}`
+                : snap.state;
+            setBulkTaskProgress({ percent: snap.progress, detail });
+          }
+        },
       });
       const failed = (json.results ?? []).filter((r) => !r.success);
       const lines: string[] = [
@@ -161,6 +176,7 @@ export default function CampaignsPage() {
       setBulkMessage(e instanceof Error ? e.message : "Erro na publicação em lote.");
     } finally {
       setBulkLoading(false);
+      setBulkTaskProgress(null);
     }
   }, [userId, selected, clearSelection]);
 
@@ -170,7 +186,7 @@ export default function CampaignsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Campanhas</h1>
           <p className="text-sm text-muted-foreground">
-            Selecione linhas para publicar no Meli em lote (Celery + Redis quando disponível; senão pedido síncrono). Requer token MELI na API.
+            Tabela com filtro e ordenação. Publicação em lote com Celery mostra progresso por campanha. Requer token MELI na API.
           </p>
         </div>
         <Link href="/campaigns/new">
@@ -224,10 +240,18 @@ export default function CampaignsPage() {
               </div>
               {bulkLoading ? (
                 <div className="space-y-1">
-                  <Progress indeterminate aria-label="Publicação em lote em curso" />
+                  {bulkTaskProgress != null ? (
+                    <Progress
+                      value={bulkTaskProgress.percent}
+                      aria-label="Progresso da publicação em lote"
+                    />
+                  ) : (
+                    <Progress indeterminate aria-label="Publicação em lote em curso" />
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    A publicar {selected.size}{" "}
-                    {selected.size === 1 ? "campanha" : "campanhas"} nos marketplaces configurados…
+                    {bulkTaskProgress != null
+                      ? bulkTaskProgress.detail
+                      : `A publicar ${selected.size} ${selected.size === 1 ? "campanha" : "campanhas"}…`}
                   </p>
                 </div>
               ) : null}
@@ -236,61 +260,7 @@ export default function CampaignsPage() {
                   {bulkMessage}
                 </p>
               ) : null}
-              {rows.map((c) => {
-                const primary =
-                  c.strategy?.cognitive_arbitrage?.pecado_primario ?? null;
-                return (
-                  <div
-                    key={c.campaign_id}
-                    className="flex gap-2 rounded-lg border border-border/80 bg-muted/20"
-                  >
-                    <label className="flex shrink-0 cursor-pointer items-start py-3 pl-3">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 size-4 shrink-0 rounded border-input"
-                        checked={selected.has(c.campaign_id)}
-                        onChange={() => toggleSelected(c.campaign_id)}
-                      />
-                    </label>
-                    <Link
-                      href={`/campaigns/${c.campaign_id}`}
-                      className="min-w-0 flex-1 py-3 pr-3 hover:bg-muted/30"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-medium truncate">
-                              {c.product?.name ?? `Campanha #${c.campaign_id}`}
-                            </span>
-                            {primary ? (
-                              <Badge variant="outline" className="font-normal">
-                                {primary}
-                              </Badge>
-                            ) : null}
-                            {c.status ? (
-                              <Badge variant="secondary" className="font-normal">
-                                {c.status}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            #{c.campaign_id}
-                            {c.persisted_at
-                              ? ` • ${new Date(c.persisted_at).toLocaleString(
-                                  "pt-BR",
-                                  { dateStyle: "short", timeStyle: "short" },
-                                )}`
-                              : ""}
-                          </div>
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                          Abrir
-                        </span>
-                      </div>
-                    </Link>
-                  </div>
-                );
-              })}
+              <CampaignsDataTable data={rows} selected={selected} onToggle={toggleSelected} />
             </div>
           )}
         </CardContent>

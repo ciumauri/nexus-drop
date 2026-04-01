@@ -1,0 +1,244 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getSortedRowModel,
+  useReactTable,
+  type ColumnDef,
+  type SortingState,
+} from "@tanstack/react-table";
+import { ArrowUpDown } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+
+export type ProductRow = {
+  product_id: number;
+  created_at?: string | null;
+  name: string;
+  cost_usd: number;
+  prices?: Record<string, number>;
+  aliexpress_url?: string | null;
+  status?: string | null;
+};
+
+type Props = {
+  data: ProductRow[];
+  selected: Set<number>;
+  onToggle: (id: number) => void;
+};
+
+function SortButton({
+  label,
+  onClick,
+  active,
+}: {
+  label: string;
+  onClick: () => void;
+  active: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className={cn("-ml-2 h-7 gap-0.5 font-medium text-muted-foreground", active && "text-foreground")}
+      onClick={onClick}
+    >
+      {label}
+      <ArrowUpDown className="size-3 opacity-60" />
+    </Button>
+  );
+}
+
+export function InventoryDataTable({ data, selected, onToggle }: Props) {
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [globalFilter, setGlobalFilter] = React.useState("");
+
+  const columns = React.useMemo<ColumnDef<ProductRow>[]>(
+    () => [
+      {
+        id: "select",
+        header: () => <span className="sr-only">Selecionar</span>,
+        cell: ({ row }) => (
+          <input
+            type="checkbox"
+            className="size-4 rounded border-input"
+            checked={selected.has(row.original.product_id)}
+            onChange={() => onToggle(row.original.product_id)}
+            aria-label={`Selecionar ${row.original.name}`}
+          />
+        ),
+        enableSorting: false,
+        size: 40,
+      },
+      {
+        accessorKey: "product_id",
+        header: "ID",
+        cell: ({ getValue }) => (
+          <span className="font-mono text-xs text-muted-foreground">#{getValue() as number}</span>
+        ),
+      },
+      {
+        accessorKey: "name",
+        header: "Produto",
+        cell: ({ row }) => (
+          <div className="min-w-0 max-w-[220px] sm:max-w-md">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate font-medium">{row.original.name}</span>
+              {row.original.status ? (
+                <Badge variant="secondary" className="shrink-0 font-normal text-xs">
+                  {row.original.status}
+                </Badge>
+              ) : null}
+            </div>
+            {row.original.prices && Object.keys(row.original.prices).length > 0 ? (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {Object.entries(row.original.prices).slice(0, 4).map(([cur, val]) => (
+                  <Badge key={cur} variant="outline" className="text-[0.65rem] font-normal">
+                    {cur}{" "}
+                    {typeof val === "number" ? val.toFixed(2) : String(val)}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        accessorKey: "cost_usd",
+        header: ({ column }) => (
+          <SortButton
+            label="USD"
+            active={column.getIsSorted() !== false}
+            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+          />
+        ),
+        cell: ({ getValue }) => {
+          const v = getValue() as number;
+          return typeof v === "number" ? v.toFixed(2) : "—";
+        },
+      },
+      {
+        accessorKey: "created_at",
+        header: ({ column }) => (
+          <SortButton
+            label="Criado"
+            active={column.getIsSorted() !== false}
+            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+          />
+        ),
+        sortingFn: (a, b, id) => {
+          const ta = a.getValue(id) ? new Date(String(a.getValue(id))).getTime() : 0;
+          const tb = b.getValue(id) ? new Date(String(b.getValue(id))).getTime() : 0;
+          return ta - tb;
+        },
+        cell: ({ getValue }) => {
+          const raw = getValue() as string | null | undefined;
+          if (!raw) return "—";
+          return new Date(raw).toLocaleString("pt-BR", {
+            dateStyle: "short",
+            timeStyle: "short",
+          });
+        },
+      },
+      {
+        id: "link",
+        header: () => <span className="sr-only">Link</span>,
+        cell: ({ row }) =>
+          row.original.aliexpress_url ? (
+            <Link
+              className="whitespace-nowrap text-xs text-primary underline underline-offset-4"
+              href={row.original.aliexpress_url}
+              target="_blank"
+            >
+              AliExpress
+            </Link>
+          ) : (
+            "—"
+          ),
+        enableSorting: false,
+      },
+    ],
+    [selected, onToggle],
+  );
+
+  const table = useReactTable({
+    data,
+    columns,
+    state: { sorting, globalFilter },
+    onSortingChange: setSorting,
+    onGlobalFilterChange: setGlobalFilter,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    globalFilterFn: (row, _columnId, filterValue) => {
+      const q = String(filterValue ?? "").toLowerCase().trim();
+      if (!q) return true;
+      return String(row.original.name).toLowerCase().includes(q);
+    },
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <Input
+          placeholder="Filtrar por nome…"
+          value={globalFilter}
+          onChange={(e) => setGlobalFilter(e.target.value)}
+          className="max-w-sm"
+          aria-label="Filtrar produtos por nome"
+        />
+        <p className="text-xs text-muted-foreground">
+          {table.getFilteredRowModel().rows.length} de {data.length} linhas
+        </p>
+      </div>
+      <Table>
+        <TableHeader>
+          {table.getHeaderGroups().map((hg) => (
+            <TableRow key={hg.id}>
+              {hg.headers.map((h) => (
+                <TableHead key={h.id} className={h.column.id === "select" ? "w-10" : undefined}>
+                  {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
+                </TableHead>
+              ))}
+            </TableRow>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {table.getRowModel().rows.length ? (
+            table.getRowModel().rows.map((row) => (
+              <TableRow key={row.id}>
+                {row.getVisibleCells().map((cell) => (
+                  <TableCell key={cell.id}>
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          ) : (
+            <TableRow>
+              <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
+                Nenhum produto com este filtro.
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}

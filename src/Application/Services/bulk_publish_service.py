@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from src.Application.Services.bulk_campaign_service import (
     BULK_MAX_ITEMS,
@@ -83,19 +83,28 @@ def run_publish_bulk_for_user(
     campaign_ids: List[int],
     target_markets: List[str],
     publish_usecase: PublishCampaignUseCase,
+    progress_callback: Optional[Callable[[int, int], None]] = None,
 ) -> Dict[str, Any]:
     ids = list(dict.fromkeys(campaign_ids))
     if len(ids) > BULK_MAX_ITEMS:
         raise ValueError(f"No máximo {BULK_MAX_ITEMS} campanhas por pedido.")
 
     workers = bulk_parallel_max_workers(len(ids))
+    n = len(ids)
+    if progress_callback:
+        progress_callback(0, n)
+
     if workers <= 1:
-        out = [
-            _publish_one_campaign(user_id, cid, target_markets, publish_usecase)
-            for cid in ids
-        ]
+        out: List[Dict[str, Any]] = []
+        for i, cid in enumerate(ids):
+            out.append(
+                _publish_one_campaign(user_id, cid, target_markets, publish_usecase)
+            )
+            if progress_callback:
+                progress_callback(i + 1, n)
     else:
         by_cid: Dict[int, Dict[str, Any]] = {}
+        done = 0
         with ThreadPoolExecutor(max_workers=workers) as pool:
             fut_to_cid = {
                 pool.submit(
@@ -119,6 +128,9 @@ def run_publish_bulk_for_user(
                         "marketplaces_attempted": 0,
                         "marketplaces_ok": 0,
                     }
+                done += 1
+                if progress_callback:
+                    progress_callback(done, n)
         out = [by_cid[cid] for cid in ids]
 
     ok_count = sum(1 for r in out if r["success"])

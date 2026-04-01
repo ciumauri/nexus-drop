@@ -30,6 +30,16 @@ def campaign_bulk_task(
 ) -> Dict[str, Any]:
     orch = get_orchestrator()
     pub = get_publish_usecase()
+
+    def report(done: int, total: int) -> None:
+        if total <= 0:
+            return
+        pct = min(99, int(100 * done / total))
+        self.update_state(
+            state="PROGRESS",
+            meta={"current": done, "total": total, "progress": pct},
+        )
+
     summary = run_bulk_for_products(
         user_id=user_id,
         product_ids=product_ids,
@@ -37,6 +47,7 @@ def campaign_bulk_task(
         publish=publish,
         orchestrator=orch,
         publish_usecase=pub,
+        progress_callback=report,
     )
     return {
         "results": [
@@ -67,9 +78,20 @@ def publish_bulk_task(
     target_markets: List[str],
 ) -> Dict[str, Any]:
     pub = get_publish_usecase()
+
+    def report(done: int, total: int) -> None:
+        if total <= 0:
+            return
+        pct = min(99, int(100 * done / total))
+        self.update_state(
+            state="PROGRESS",
+            meta={"current": done, "total": total, "progress": pct},
+        )
+
     return run_publish_bulk_for_user(
         user_id=user_id,
         campaign_ids=campaign_ids,
         target_markets=target_markets,
         publish_usecase=pub,
+        progress_callback=report,
     )

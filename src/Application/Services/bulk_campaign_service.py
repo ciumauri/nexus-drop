@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from src.Application.UseCases.publish_campaign_usecase import (
     CampaignData,
@@ -192,6 +192,7 @@ def run_bulk_for_products(
     publish: bool,
     orchestrator: NexusOrchestrator,
     publish_usecase: PublishCampaignUseCase,
+    progress_callback: Optional[Callable[[int, int], None]] = None,
 ) -> BulkRunSummary:
     ids: List[int] = list(dict.fromkeys(product_ids))
     if len(ids) > BULK_MAX_ITEMS:
@@ -201,9 +202,12 @@ def run_bulk_for_products(
 
     summary = BulkRunSummary()
     workers = bulk_parallel_max_workers(len(ids))
+    n = len(ids)
+    if progress_callback:
+        progress_callback(0, n)
 
     if workers <= 1:
-        for pid in ids:
+        for i, pid in enumerate(ids):
             summary.results.append(
                 _process_bulk_product_item(
                     user_id=user_id,
@@ -214,6 +218,8 @@ def run_bulk_for_products(
                     publish_usecase=publish_usecase,
                 )
             )
+            if progress_callback:
+                progress_callback(i + 1, n)
     else:
 
         def _task(pid: int) -> BulkItemResult:
@@ -232,6 +238,7 @@ def run_bulk_for_products(
             )
 
         by_pid: Dict[int, BulkItemResult] = {}
+        done = 0
         with ThreadPoolExecutor(max_workers=workers) as pool:
             future_to_pid = {pool.submit(_task, pid): pid for pid in ids}
             for fut in as_completed(future_to_pid):
@@ -242,6 +249,9 @@ def run_bulk_for_products(
                     by_pid[pid] = BulkItemResult(
                         product_id=pid, success=False, error=str(e)
                     )
+                done += 1
+                if progress_callback:
+                    progress_callback(done, n)
         summary.results = [by_pid[pid] for pid in ids]
 
     failed: List[Dict[str, Any]] = []

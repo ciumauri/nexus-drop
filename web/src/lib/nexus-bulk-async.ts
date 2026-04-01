@@ -17,14 +17,24 @@ function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** Estado devolvido pelo poll de `GET /tasks/{id}` (progresso vindo do worker Celery). */
+export type BulkTaskPollSnapshot = {
+  state: string;
+  progress: number | null;
+  current: number | null;
+  total: number | null;
+};
+
 export async function postCampaignBulkWithQueue(options: {
   headers: Record<string, string>;
   body: Record<string, unknown>;
   userId: string;
   /** Opcional: mesmo valor em reenvios evita fila duplicada (24h no servidor). */
   idempotencyKey?: string;
+  /** Chamado a cada poll quando a fila async está ativa (progress 0–100). */
+  onProgress?: (snap: BulkTaskPollSnapshot) => void;
 }): Promise<{ ok: number; total: number; results: unknown[] }> {
-  const { headers, body, userId, idempotencyKey } = options;
+  const { headers, body, userId, idempotencyKey, onProgress } = options;
   const auth = { ...headers };
   const payload = { ...body };
   if (!auth.Authorization) payload.user_id = userId;
@@ -65,7 +75,16 @@ export async function postCampaignBulkWithQueue(options: {
       state: string;
       result?: { ok: number; total: number; results: unknown[] };
       error?: string | null;
+      progress?: number | null;
+      current?: number | null;
+      total?: number | null;
     };
+    onProgress?.({
+      state: j.state,
+      progress: typeof j.progress === "number" ? j.progress : null,
+      current: typeof j.current === "number" ? j.current : null,
+      total: typeof j.total === "number" ? j.total : null,
+    });
     if (j.state === "SUCCESS") {
       if (!j.result) throw new Error("Tarefa concluída sem resultado.");
       return j.result;
@@ -82,6 +101,7 @@ export async function postPublishBulkWithQueue(options: {
   body: Record<string, unknown>;
   userId: string;
   idempotencyKey?: string;
+  onProgress?: (snap: BulkTaskPollSnapshot) => void;
 }): Promise<{
   ok: number;
   total: number;
@@ -93,7 +113,7 @@ export async function postPublishBulkWithQueue(options: {
     marketplaces_ok?: number;
   }[];
 }> {
-  const { headers, body, userId, idempotencyKey } = options;
+  const { headers, body, userId, idempotencyKey, onProgress } = options;
   const auth = { ...headers };
   const payload = { ...body };
   if (!auth.Authorization) payload.user_id = userId;
@@ -154,7 +174,16 @@ export async function postPublishBulkWithQueue(options: {
         }[];
       };
       error?: string | null;
+      progress?: number | null;
+      current?: number | null;
+      total?: number | null;
     };
+    onProgress?.({
+      state: j.state,
+      progress: typeof j.progress === "number" ? j.progress : null,
+      current: typeof j.current === "number" ? j.current : null,
+      total: typeof j.total === "number" ? j.total : null,
+    });
     if (j.state === "SUCCESS") {
       if (!j.result) throw new Error("Tarefa concluída sem resultado.");
       return j.result;

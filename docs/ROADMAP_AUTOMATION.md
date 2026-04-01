@@ -2,6 +2,8 @@
 
 Referência de mercado: plataformas como [WeDrop](https://wedrop.com.br/inscricao/) maximizam **volume** e **baixa fricção** (conta → loja → catálogo → venda). O Nexus Drop diferencia pelo **motor cognitivo** (7 pecados + `CognitiveArbitrageSelector` + PydanticAI). Este documento alinha **o que falta** para fechar o ciclo **descoberta → geração → publicação → manutenção de margem**, usando a stack já adotada: **Next.js + Supabase + FastAPI + Redis/Celery**.
 
+**Legenda das caixas:** `[x]` = já está feito no repositório (código). `[ ]` = ainda não feito. Texto **(parcial)** = parte feita; a linha fica `[ ]` até o critério estar fechado.
+
 ---
 
 ## Objetivo estratégico
@@ -14,105 +16,87 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### A. Descoberta automática (auto-mining)
 
-| ID | Task | Notas |
-|----|------|--------|
-| AM-1 | Definir contrato de “produto minerado” (schema Pydantic + tabela ou reutilização de `products` com `source`, `external_url`, `mined_at`) | Alinhar com Alembic e `user_id` |
-| AM-2 | Worker Celery: job periódico que varre listas “mais vendidos” **AliExpress** (API/scraper oficial conforme licença) | Rate limits, filas dedicadas |
-| AM-3 | Worker Celery: idem **Shopee** (região alvo) | Mesma abstração que AM-2 |
-| AM-4 | Pipeline: cada SKU passa pelo `CognitiveArbitrageSelector` **antes** de aparecer no dashboard | Persistir `cognitive_selection` / pecado alvo |
-| AM-5 | Expor `GET` (ou fila → DB) para o front listar “oportunidades” filtradas por `user_id` / tenant | Hoje: listagens já existem; estender modelo |
+- [ ] **AM-1** — Contrato “produto minerado” (Pydantic + tabela ou extensão de `products` com `source`, `external_url`, `mined_at`; Alembic + `user_id`).
+- [ ] **AM-2** — Worker Celery periódico: listas “mais vendidos” **AliExpress** (API/scraper conforme licença; rate limits, filas).
+- [ ] **AM-3** — Worker Celery idem **Shopee** (região alvo); mesma abstração que AM-2.
+- [ ] **AM-4** — Pipeline: cada SKU passa pelo `CognitiveArbitrageSelector` antes do dashboard; persistir `cognitive_selection` / pecado.
+- [ ] **AM-5** — `GET` (ou fila → DB) para listar “oportunidades” por `user_id` (hoje há listagens de produtos/campanhas; falta modelo oportunidade minerada).
 
 ### B. Publicação em lote (bulk push)
 
-| ID | Task | Notas |
-|----|------|--------|
-| BP-1 | **`BulkPublishService`** (FastAPI): entrada = lista de IDs (produtos/campanhas) + `user_id` + marketplaces ativos | **Parcial:** Celery + Redis; `POST …/bulk/async` enfileira; worker executa `run_bulk_for_products` / `run_publish_bulk_for_user` (BP-2). **Idempotência:** cabeçalho `Idempotency-Key` (TTL `NEXUS_IDEMPOTENCY_TTL`) + dedup por fingerprint do corpo (`NEXUS_BULK_FINGERPRINT_TTL`, p.ex. 10 min). Resposta `reused: true` quando reutiliza `task_id`. |
-| BP-2 | Para cada ID: invocar geração de copy (28 variações / fluxo atual) em **paralelo controlado** (semelhante, pool/async) | **`ThreadPoolExecutor`** em `bulk_campaign_service` / `bulk_publish_service`; `NEXUS_BULK_CONCURRENCY` (defeito 3, teto 8); um `NexusOrchestrator` por thread na geração em lote. |
-| BP-3 | Disparar **adaptadores** Meli, Amazon, Shopee para todos os itens com credenciais válidas | Reutilizar camada `Infrastructure` existente |
-| BP-4 | Endpoint `POST /campaign/bulk` (ou `/publish/bulk`) com payload validado + idempotência | **Em produção:** bulk síncrono + **async com idempotência** (`Idempotency-Key` + fingerprint). Falta: testes de carga (BP-5). |
-| BP-5 | Testes de carga mínimos (N pequeno, N=50 alvo) e limites de fila | **Parcial:** `tests/test_bulk_queue_limits.py` + limites Celery + `tests/test_integration_bulk.py` (`RUN_INTEGRATION=1`, `make test-integration`). Carga N=50: staging manual. |
+- [x] **BP-1** — Serviços bulk + FastAPI: `run_bulk_for_products` / `run_publish_bulk_for_user`; Celery + Redis; `POST …/bulk/async` e `publish/bulk/async`; `GET /tasks/{id}`; idempotência (`Idempotency-Key` + fingerprint, `reused`); `bulk_idempotency.py`, `task_owner_store`.
+- [x] **BP-2** — Paralelismo por item: `ThreadPoolExecutor` em `bulk_campaign_service` / `bulk_publish_service`; `NEXUS_BULK_CONCURRENCY`; um `NexusOrchestrator` por thread na geração.
+- [x] **BP-3** — Adaptadores Meli / Amazon / Shopee nos fluxos de publicação (`PublishCampaignUseCase`, `nexus_runtime`).
+- [x] **BP-4** — `POST /campaign/bulk`, `/campaign/publish/bulk` + async com validação Pydantic e idempotência.
+- [ ] **BP-5** — **(parcial)** Testes mínimos de limites + integração Redis: `tests/test_bulk_queue_limits.py`, limites Celery, `tests/test_integration_bulk.py`, `make test-integration`. **Falta:** stress automatizado N=50 (staging manual).
 
 ### C. Sincronização de estoque e preço (self-healing)
 
-| ID | Task | Notas |
-|----|------|--------|
-| SH-1 | Serviço **`MarginGuard`** (ou `arbitrage_monitor`): campanhas/publicações “ativas” + último custo conhecido | Estado em DB; evitar só “em memória” |
-| SH-2 | Integração **AliExpress** (preço atual por URL/SKU) | Tratar falhas e CAPTCHA/fornecedor |
-| SH-3 | Regra: se custo subir > X% (ex. 2%), recalcular preços marketplace e chamar atualização nas APIs | Configurável por tenant |
-| SH-4 | Usar **Redis** para locks, dedup de jobs e cache de cotações curtas | Já existe Redis no compose |
-| SH-5 | Celery beat / task agendada `check_all_campaigns` (ou equivalente) | Logs + métricas |
+- [ ] **SH-1** — Serviço `MarginGuard` / `arbitrage_monitor` (campanhas/publicações ativas + último custo em DB).
+- [ ] **SH-2** — Integração AliExpress para preço atual (URL/SKU; CAPTCHA/falhas).
+- [ ] **SH-3** — Regra custo > X% → recalcular e atualizar marketplaces (configurável).
+- [ ] **SH-4** — **(parcial)** Redis para locks/dedup/cache de cotações: Redis no compose + idempotência/task owner; **falta** uso dedicado ao self-healing (locks SH).
+- [ ] **SH-5** — Celery beat + task agendada tipo `check_all_campaigns` (beat no prod sem schedule Nexus ainda).
 
 ---
 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
-| ID | Task | Notas |
-|----|------|--------|
-| UI-1 | **Wizard de conexão** (modal Shadcn): após login Supabase, recolher chaves Meli/Amazon/Shopee (já alinhado a `integrations`) | Guardar via API segura; não expor service role no browser |
-| UI-2 | **Vitrine de oportunidades** no dashboard: cards “Encontrámos N produtos de [PECADO] com ROI estimado …” | Dados de AM-* |
-| UI-3 | **DataTable** (Shadcn) com checkboxes: seleção até ~50 linhas + CTA **“Nexus Flash Publish”** | **Parcial:** inventário e lista de campanhas com checkboxes + bulk gerar/publicar e publicação em lote; falta DataTable Shadcn (ordenar/filtrar) e progresso dedicado (UI-4). |
-| UI-4 | **Progress** (Shadcn) durante bulk: polling ou SSE/WebSocket ou Realtime Supabase | **Parcial:** barra indeterminada + texto no inventário e na lista de campanhas durante o pedido; percentagem real exigiria SSE ou jobs (BP-1). Realtime `activity_logs` continua a complementar no dashboard. |
+- [ ] **UI-1** — Wizard de conexão (modal Shadcn) para chaves Meli/Amazon/Shopee; API segura; sem service role no browser.
+- [ ] **UI-2** — Vitrine de oportunidades no dashboard (dados AM-*).
+- [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
+- [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.
 
 ---
 
 ## Fase 3 — “Pulo do gato”: imagens com IA
 
-| ID | Task | Notas |
-|----|------|--------|
-| IMG-1 | Pipeline: `image_prompts` já gerados → provedor **DALL·E 3** ou API compatível | Secrets só no backend |
-| IMG-2 | Armazenar URLs/objetos (Supabase Storage ou S3) ligados a `campaign_id` / `product_id` | Políticas RLS se metadados no Postgres |
-| IMG-3 | UI: pré-visualização e “substituir capa do anúncio” antes do publish em lote | Opcional na Fase B |
+- [ ] **IMG-1** — Pipeline `image_prompts` → DALL·E 3 ou API compatível (secrets só backend).
+- [ ] **IMG-2** — Armazenar URLs (Supabase Storage / S3) ligadas a `campaign_id` / `product_id` (RLS se metadados em Postgres).
+- [ ] **IMG-3** — UI pré-visualização / substituir capa antes do publish em lote (opcional).
 
 ---
 
 ## Fase 4 — Transparência: log de atividade + Realtime
 
-**Implementação baseline no repositório:** inserção via REST com `SUPABASE_SERVICE_ROLE_KEY` em `src/Infrastructure/External/supabase_activity_log.py` (eventos após `POST /campaign/generate`, publicação síncrona, **`campaign/bulk`** e **`campaign/publish/bulk`**); front com `useNexusRealtime`, `ActivityFeed` no dashboard. JWT no FastAPI (SEC-1) fechado no escopo tenant. Falta: políticas RLS/`insert` via anon; UI de progresso em lote (UI-4).
+**Baseline no repo:** `supabase_activity_log.py`; eventos em generate, publish, `campaign/bulk`, `campaign/publish/bulk`; front `useNexusRealtime` + `ActivityFeed` no dashboard; SEC-1 no FastAPI.
 
 ### Base de dados (Supabase)
 
-| ID | Task | Notas |
-|----|------|--------|
-| AL-1 | Criar tabela `public.activity_logs` (`id`, `user_id` → `auth.users`, `level`, `message`, `metadata` jsonb, `created_at`) | DDL proposto: [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql) (ajustar policies de `insert`) |
-| AL-2 | RLS: `select` apenas onde `auth.uid() = user_id`; inserts via **service role** ou Edge Function | Backend FastAPI com service role **não** exposto ao cliente |
-| AL-3 | Habilitar **Supabase Realtime** na tabela (publicação `INSERT`) | Config no dashboard |
+- [ ] **AL-1** — **(parcial)** Tabela `activity_logs`: DDL em [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql) — **tu aplicas no Supabase** (não é “feito” até estar na tua instância).
+- [ ] **AL-2** — **(parcial)** RLS + inserts via service role: backend já usa service role; **policies finais no teu projeto**.
+- [ ] **AL-3** — **(parcial)** Realtime na tabela: **ativar no dashboard Supabase** se ainda não estiver.
 
 ### Backend
 
-| ID | Task | Notas |
-|----|------|--------|
-| AL-4 | Função `log_nexus_activity(user_id, message, level, metadata)` chamada em orquestrador, `MarginGuard` e `BulkPublishService` | **`campaign/bulk`** e **`campaign/publish/bulk`:** evento resumo + metadata (falhas). `MarginGuard` ainda N/A. Falhas de log não devem derrubar o fluxo principal |
+- [ ] **AL-4** — **(parcial)** `log_nexus_activity` em orquestrador + bulk: **feito** em generate, publish, bulks; **não** em MarginGuard (SH inexistente).
 
 ### Frontend
 
-| ID | Task | Notas |
-|----|------|--------|
-| AL-5 | Hook **`useNexusRealtime`** (`web/src/hooks/use-nexus-realtime.ts`): fetch inicial + canal `postgres_changes` em `activity_logs` | Filtrar por `user_id` |
-| AL-6 | Componente **`ActivityFeed`** (`web/src/components/nexus/activity-feed.tsx`): ScrollArea, badges por nível/pecado (Lucide) | Dark mode coerente |
-| AL-7 | Integrar **ActivityFeed** no **DashboardOverview** | Substituir ou complementar mocks |
+- [x] **AL-5** — Hook `useNexusRealtime` — `web/src/hooks/use-nexus-realtime.ts`.
+- [x] **AL-6** — Componente `ActivityFeed` — `web/src/components/nexus/activity-feed.tsx`.
+- [x] **AL-7** — `ActivityFeed` no `DashboardOverview` — `web/src/components/nexus/dashboard-overview.tsx`.
 
 ---
 
-## Fase 5 — Fundações de segurança e produto (paralelo às fases acima)
+## Fase 5 — Fundações de segurança e produto (paralelo)
 
-| ID | Task | Notas |
-|----|------|--------|
-| SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Concluído (escopo tenant):** Bearer obrigatório com secret HS256 **ou** URL do projeto (JWKS) em listagens, bulk, by-id, **generate** (incl. `persist: false`), **publish**, `GET /tenant/summary`; `user_id` opcional mas deve coincidir com o token. **Modo dev:** sem secret nem URL do projeto, só `user_id` no body/query. **`POST /exchange/seed`:** só com `ALLOW_EXCHANGE_SEED=1` (dev). Scripts/CI em prod: Bearer. |
-| SEC-2 | Completar SQL `profiles` + `integrations` no Supabase e políticas RLS | [`nexus_saas.sql`](./supabase/nexus_saas.sql) |
-| SEC-3 | Dashboard: gráfico de **lucro/margem real** (quando houver dados de vendas) | **Parcial:** `GET /tenant/metrics/daily` + gráfico no dashboard (campanhas/publicações criadas por dia); lucro real continua a depender de APIs de vendas. |
+- [x] **SEC-1** — JWT Supabase no FastAPI; `user_id` do token; Bearer + HS256 ou JWKS; dev sem secret; `POST /exchange/seed` só com `ALLOW_EXCHANGE_SEED`.
+- [ ] **SEC-2** — **(parcial)** SQL `profiles` + `integrations` + RLS — [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql); validar/completar no Supabase.
+- [ ] **SEC-3** — **(parcial)** Gráfico dashboard: **feito** `GET /tenant/metrics/daily` + gráfico (criações/dia); **falta** lucro/margem real via APIs de vendas.
 
 ---
 
-## Ordem sugerida de execução (Cursor / equipa)
+## Ordem sugerida de execução (equipa / Cursor)
 
-1. **SEC-1 + AL-1…AL-4** — segurança + trilha de auditoria (destrava confiança no bulk).
-2. **AL-5…AL-7** — visibilidade no dashboard.
-3. **BP-1…BP-5** — `BulkPublishService` + endpoint + fila.
-4. **UI-3 + UI-4** — DataTable + progress + CTA.
-5. **SH-1…SH-5** — `MarginGuard` + Redis.
-6. **AM-1…AM-5** — auto-mining.
-7. **UI-1 + UI-2** — onboarding + vitrine.
-8. **IMG-1…IMG-3** — capas IA.
+1. Fechar **AL-1…AL-3** no Supabase (deploy) se ainda não estiverem ativos.
+2. ~~**AL-5…AL-7**~~ (feito no código).
+3. ~~**BP-1…BP-4**~~; opcional **BP-5** stress N=50.
+4. ~~**UI-3 + UI-4**~~ — DataTable + progresso % com Celery (essencial feito).
+5. **SH-1…SH-5**.
+6. **AM-1…AM-5** (auto-mining).
+7. **UI-1 + UI-2**.
+8. **IMG-1…IMG-3**.
 
 ---
 
@@ -120,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: alinhamento ao plano “mãos automáticas” + referência competitiva WeDrop; código de exemplo da conversa (Gemini) deve ser **adaptado** aos módulos reais do repositório (`NexusOrchestrator`, repositórios SQLAlchemy, cliente Supabase existente).
+Última atualização: **2026-03-31** — checklist com `[x]` / `[ ]` alinhado ao código no repo.

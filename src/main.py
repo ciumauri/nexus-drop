@@ -197,6 +197,29 @@ class TaskStatusResponse(BaseModel):
     state: str
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+    progress: Optional[int] = Field(
+        default=None,
+        description="0–100 durante execução (Celery meta); 100 em SUCCESS.",
+    )
+    current: Optional[int] = Field(
+        default=None, description="Itens concluídos no lote (quando disponível)."
+    )
+    total: Optional[int] = Field(
+        default=None, description="Total de itens no lote (quando disponível)."
+    )
+
+
+def _celery_task_progress_fields(ar: AsyncResult) -> tuple[Optional[int], Optional[int], Optional[int]]:
+    info = ar.info
+    if not isinstance(info, dict):
+        return None, None, None
+    prog = info.get("progress")
+    cur = info.get("current")
+    tot = info.get("total")
+    p_int = int(prog) if isinstance(prog, (int, float)) else None
+    c_int = int(cur) if isinstance(cur, (int, float)) else None
+    t_int = int(tot) if isinstance(tot, (int, float)) else None
+    return p_int, c_int, t_int
 
 
 # Orquestrador e marketplaces (lazy singleton em nexus_runtime.py; partilhado com Celery)
@@ -465,6 +488,7 @@ def get_task_status(
         raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
     ar = AsyncResult(task_id, app=celery_worker_app)
     st = ar.state
+    prog, cur, tot = _celery_task_progress_fields(ar)
     if st == "SUCCESS":
         res = ar.result
         payload: Optional[Dict[str, Any]] = None
@@ -472,7 +496,17 @@ def get_task_status(
             payload = res
         elif res is not None:
             payload = {"detail": str(res)}
-        return TaskStatusResponse(task_id=task_id, state=st, result=payload)
+        t_done = tot
+        if isinstance(res, dict) and isinstance(res.get("total"), int):
+            t_done = int(res["total"])
+        return TaskStatusResponse(
+            task_id=task_id,
+            state=st,
+            result=payload,
+            progress=100,
+            current=t_done,
+            total=t_done,
+        )
     if st == "FAILURE":
         err_msg: Optional[str] = None
         try:
@@ -481,8 +515,21 @@ def get_task_status(
             err_msg = "Tarefa falhou"
         if err_msg and len(err_msg) > 2000:
             err_msg = err_msg[:2000] + "…"
-        return TaskStatusResponse(task_id=task_id, state=st, error=err_msg)
-    return TaskStatusResponse(task_id=task_id, state=st)
+        return TaskStatusResponse(
+            task_id=task_id,
+            state=st,
+            error=err_msg,
+            progress=prog,
+            current=cur,
+            total=tot,
+        )
+    return TaskStatusResponse(
+        task_id=task_id,
+        state=st,
+        progress=prog,
+        current=cur,
+        total=tot,
+    )
 
 
 def _extract_campaign_id(strategy: Any) -> Optional[int]:
