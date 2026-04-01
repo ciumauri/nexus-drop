@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-integration logs health
 
 # Default target
 help:
@@ -12,6 +12,7 @@ help:
 	@echo "  dev-tools  - Start dev with tools (redis-commander)"
 	@echo "  test       - Run tests"
 	@echo "  test-bulk  - Limites bulk / fila (BP-5, pytest local)"
+	@echo "  test-integration - Redis + idempotência + /health (carrega .env se existir)"
 	@echo "  lint       - Run code linting"
 	@echo "  format     - Format code with black"
 	@echo ""
@@ -80,6 +81,9 @@ test-local:
 
 test-bulk:
 	@pytest tests/test_bulk_queue_limits.py tests/test_bulk_idempotency.py -q
+
+test-integration:
+	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; export RUN_INTEGRATION=1; pytest tests/test_integration_bulk.py -q'
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."
