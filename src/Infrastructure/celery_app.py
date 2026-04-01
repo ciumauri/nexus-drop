@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 from celery import Celery
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,6 +20,20 @@ app = Celery(
 
 _prefetch = int(os.getenv("CELERY_WORKER_PREFETCH_MULTIPLIER", "1"))
 
+_beat_disabled = os.getenv("NEXUS_CELERY_BEAT_SCHEDULE_DISABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+_beat_schedule = {}
+if not _beat_disabled:
+    _beat_schedule = {
+        "nexus-beat-hourly-tick": {
+            "task": "nexus.beat_tick",
+            "schedule": crontab(minute=0),
+        },
+    }
+
 app.conf.update(
     task_serializer="json",
     result_serializer="json",
@@ -28,7 +43,7 @@ app.conf.update(
     task_track_started=True,
     result_expires=86400,
     task_default_queue="nexus",
-    beat_schedule={},
+    beat_schedule=_beat_schedule,
     # Tarefas longas (IA): uma mensagem por processo worker; reentrega se o worker cair.
     worker_prefetch_multiplier=max(1, min(_prefetch, 32)),
     task_acks_late=True,

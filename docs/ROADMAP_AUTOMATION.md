@@ -16,7 +16,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### A. Descoberta automática (auto-mining)
 
-- [ ] **AM-1** — Contrato “produto minerado” (Pydantic + tabela ou extensão de `products` com `source`, `external_url`, `mined_at`; Alembic + `user_id`).
+- [x] **AM-1** — Extensão de `products`: colunas `source`, `external_url`, `mined_at` (Alembic `005_product_mining`); modelo SQLAlchemy alinhado. **Falta:** Pydantic dedicado + ingest dos workers AM-2/3.
 - [ ] **AM-2** — Worker Celery periódico: listas “mais vendidos” **AliExpress** (API/scraper conforme licença; rate limits, filas).
 - [ ] **AM-3** — Worker Celery idem **Shopee** (região alvo); mesma abstração que AM-2.
 - [ ] **AM-4** — Pipeline: cada SKU passa pelo `CognitiveArbitrageSelector` antes do dashboard; persistir `cognitive_selection` / pecado.
@@ -36,13 +36,13 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [ ] **SH-2** — Integração AliExpress para preço atual (URL/SKU; CAPTCHA/falhas).
 - [ ] **SH-3** — Regra custo > X% → recalcular e atualizar marketplaces (configurável).
 - [ ] **SH-4** — **(parcial)** Redis para locks/dedup/cache de cotações: Redis no compose + idempotência/task owner; **falta** uso dedicado ao self-healing (locks SH).
-- [ ] **SH-5** — Celery beat + task agendada tipo `check_all_campaigns` (beat no prod sem schedule Nexus ainda).
+- [x] **SH-5** — Celery Beat com tarefa horária `nexus.beat_tick` (gancho para futuro self-healing); desligar com `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=1`. **Falta:** lógica real `check_all_campaigns` / margem.
 
 ---
 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
-- [ ] **UI-1** — Wizard de conexão (modal Shadcn) para chaves Meli/Amazon/Shopee; API segura; sem service role no browser.
+- [ ] **UI-1** — **(parcial)** `GET/PUT /tenant/integrations` + Supabase `integrations` (service role só na API; resposta mascarada); página `/settings` com tabs e merge de segredos (vazio = manter). **Falta:** wizard modal Shadcn e ligação do worker à tabela por `user_id` (hoje ainda pode usar env).
 - [ ] **UI-2** — Vitrine de oportunidades no dashboard (dados AM-*).
 - [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
 - [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.
@@ -93,9 +93,9 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 2. ~~**AL-5…AL-7**~~ (feito no código).
 3. ~~**BP-1…BP-4**~~; opcional **BP-5** stress N=50.
 4. ~~**UI-3 + UI-4**~~ — DataTable + progresso % com Celery (essencial feito).
-5. **SH-1…SH-5**.
-6. **AM-1…AM-5** (auto-mining).
-7. **UI-1 + UI-2**.
+5. ~~**SH-5**~~ (beat `nexus.beat_tick`); **SH-1…SH-4** + lógica no tick.
+6. ~~**AM-1**~~ (colunas `products`); **AM-2…AM-5** (workers + oportunidades).
+7. **UI-1** (resto: modal + worker por tenant) + **UI-2**.
 8. **IMG-1…IMG-3**.
 
 ---

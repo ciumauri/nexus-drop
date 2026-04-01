@@ -10,6 +10,12 @@ load_dotenv()
 
 from celery.result import AsyncResult
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
+from src.Infrastructure.External.supabase_integrations import (
+    PLATFORMS as INTEGRATION_PLATFORMS,
+    fetch_integration_row,
+    list_integrations_masked,
+    upsert_integration,
+)
 from src.Infrastructure.Auth.supabase_jwt import get_supabase_jwt_secret, is_supabase_jwt_enforced
 from src.Infrastructure.Auth.user_id import resolve_user_id_optional_jwt
 from src.Application.Services.bulk_campaign_service import (
@@ -152,6 +158,70 @@ class DailyMetricPoint(BaseModel):
 class TenantDailyMetricsResponse(BaseModel):
     days: int
     series: List[DailyMetricPoint]
+
+
+class IntegrationMaskedItem(BaseModel):
+    platform: str
+    is_active: bool
+    updated_at: Optional[str] = None
+    configured: Dict[str, Any] = Field(default_factory=dict)
+
+
+class TenantIntegrationsResponse(BaseModel):
+    remote_available: bool = Field(
+        default=True,
+        description="False quando SUPABASE_URL/SERVICE_ROLE_KEY não permitem ler integrations.",
+    )
+    integrations: List[IntegrationMaskedItem]
+
+
+class IntegrationPutBody(BaseModel):
+    """Campos opcionais: só chaves enviadas no JSON são aplicadas; strings vazias ignoram (mantém anterior)."""
+
+    is_active: Optional[bool] = None
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = None
+    access_token: Optional[str] = None
+    settings: Optional[Dict[str, str]] = None
+
+
+class IntegrationPutResponse(BaseModel):
+    ok: bool
+    platform: str
+
+
+def _merged_integration_settings(
+    platform: str,
+    prev_settings: Dict[str, Any],
+    body: IntegrationPutBody,
+) -> Dict[str, Any]:
+    merged = dict(prev_settings)
+    raw = body.model_dump(exclude_unset=True)
+    if platform == "meli":
+        for k in ("client_id", "client_secret", "access_token"):
+            if k not in raw:
+                continue
+            v = raw[k]
+            if isinstance(v, str) and v.strip():
+                merged[k] = v
+        extra = raw.get("settings")
+        if isinstance(extra, dict):
+            for k, v in extra.items():
+                if isinstance(v, str) and v.strip():
+                    merged[str(k)] = v
+        return merged
+    extra = raw.get("settings")
+    if isinstance(extra, dict):
+        for k, v in extra.items():
+            if isinstance(v, str) and v.strip():
+                merged[str(k)] = v
+    for k in ("client_id", "client_secret", "access_token"):
+        if k not in raw:
+            continue
+        v = raw[k]
+        if isinstance(v, str) and v.strip():
+            merged[k] = v
+    return merged
 
 
 class BulkPublishCampaignRequest(BaseModel):
@@ -334,6 +404,64 @@ def tenant_metrics_daily(
         return TenantDailyMetricsResponse(days=n, series=series)
     finally:
         db.close()
+
+
+def _default_integration_items() -> List[IntegrationMaskedItem]:
+    blank = {"has_client_id": False, "has_client_secret": False, "has_access_token": False}
+    return [
+        IntegrationMaskedItem(platform=p, is_active=True, updated_at=None, configured=blank)
+        for p in sorted(INTEGRATION_PLATFORMS)
+    ]
+
+
+@app.get("/tenant/integrations", response_model=TenantIntegrationsResponse)
+def tenant_integrations(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Credenciais por marketplace (Supabase `integrations`); resposta mascarada."""
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    rows = list_integrations_masked(uid)
+    if rows is None:
+        return TenantIntegrationsResponse(
+            remote_available=False,
+            integrations=_default_integration_items(),
+        )
+    return TenantIntegrationsResponse(
+        remote_available=True,
+        integrations=[IntegrationMaskedItem(**r) for r in rows],
+    )
+
+
+@app.put("/tenant/integrations/{platform}", response_model=IntegrationPutResponse)
+def tenant_integration_put(
+    platform: str,
+    body: IntegrationPutBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    if platform not in INTEGRATION_PLATFORMS:
+        raise HTTPException(status_code=404, detail="Plataforma desconhecida.")
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    if list_integrations_masked(uid) is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Integrações remotas indisponíveis: defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY na API.",
+        )
+    prev = fetch_integration_row(uid, platform)
+    prev_settings: Dict[str, Any] = (prev or {}).get("settings") or {}
+    if not isinstance(prev_settings, dict):
+        prev_settings = {}
+    merged = _merged_integration_settings(platform, prev_settings, body)
+    raw_dump = body.model_dump(exclude_unset=True)
+    is_active = (
+        raw_dump["is_active"]
+        if "is_active" in raw_dump and raw_dump["is_active"] is not None
+        else (prev["is_active"] if prev else True)
+    )
+    if not upsert_integration(uid, platform, merged, bool(is_active)):
+        raise HTTPException(status_code=502, detail="Falha ao gravar integração no Supabase.")
+    return IntegrationPutResponse(ok=True, platform=platform)
 
 
 @app.post("/campaign/generate", response_model=CampaignResponse)

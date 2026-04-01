@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Dict, List
 
@@ -9,6 +10,8 @@ from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
 from src.Infrastructure.celery_app import app as celery_app
 from src.nexus_runtime import get_orchestrator, get_publish_usecase
+
+_log = logging.getLogger(__name__)
 
 
 def _sec(env_name: str, default: str) -> int:
@@ -95,3 +98,10 @@ def publish_bulk_task(
         publish_usecase=pub,
         progress_callback=report,
     )
+
+
+@celery_app.task(name="nexus.beat_tick")
+def beat_tick() -> Dict[str, Any]:
+    """Pulso agendado (Celery Beat); placeholder para SH-* (margem, stock, …)."""
+    _log.info("nexus.beat_tick")
+    return {"ok": True, "task": "nexus.beat_tick"}

@@ -22,6 +22,10 @@ class Product(Base):
     category = Column(String(100))
     tags = Column(JSON)  # Lista de tags
     status = Column(String(20), default="active")  # active, inactive, archived
+    # Auto-mining / proveniência (AM-1)
+    source = Column(String(64), nullable=True)
+    external_url = Column(Text, nullable=True)
+    mined_at = Column(DateTime(timezone=True), nullable=True)
 
 class Campaign(Base):
     __tablename__ = "campaigns"
