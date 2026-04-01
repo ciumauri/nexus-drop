@@ -29,7 +29,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 | BP-1 | **`BulkPublishService`** (FastAPI): entrada = lista de IDs (produtos/campanhas) + `user_id` + marketplaces ativos | Orquestrar sem bloquear o request (task async) |
 | BP-2 | Para cada ID: invocar geração de copy (28 variações / fluxo atual) em **paralelo controlado** (semelhante, pool/async) | Encaixar em `NexusOrchestrator` / novo módulo |
 | BP-3 | Disparar **adaptadores** Meli, Amazon, Shopee para todos os itens com credenciais válidas | Reutilizar camada `Infrastructure` existente |
-| BP-4 | Endpoint `POST /campaign/bulk` (ou `/publish/bulk`) com payload validado + idempotência | Proxy Next: `/api/nexus/...` |
+| BP-4 | Endpoint `POST /campaign/bulk` (ou `/publish/bulk`) com payload validado + idempotência | **Em produção no repo:** `POST /campaign/bulk` (produtos→campanhas), `POST /campaign/publish/bulk` (campanhas persistidas); proxy Next; **idempotência / fila async** ainda em aberto (BP-1/BP-5). |
 | BP-5 | Testes de carga mínimos (N pequeno, N=50 alvo) e limites de fila | Evitar OOM no worker |
 
 ### C. Sincronização de estoque e preço (self-healing)
@@ -50,7 +50,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 |----|------|--------|
 | UI-1 | **Wizard de conexão** (modal Shadcn): após login Supabase, recolher chaves Meli/Amazon/Shopee (já alinhado a `integrations`) | Guardar via API segura; não expor service role no browser |
 | UI-2 | **Vitrine de oportunidades** no dashboard: cards “Encontrámos N produtos de [PECADO] com ROI estimado …” | Dados de AM-* |
-| UI-3 | **DataTable** (Shadcn) com checkboxes: seleção até ~50 linhas + CTA **“Nexus Flash Publish”** | Chama BP-4 |
+| UI-3 | **DataTable** (Shadcn) com checkboxes: seleção até ~50 linhas + CTA **“Nexus Flash Publish”** | **Parcial:** inventário e lista de campanhas com checkboxes + bulk gerar/publicar e publicação em lote; falta DataTable Shadcn (ordenar/filtrar) e progresso dedicado (UI-4). |
 | UI-4 | **Progress** (Shadcn) durante bulk: polling ou SSE/WebSocket ou Realtime Supabase | Preferir Realtime se já houver `activity_logs` |
 
 ---
@@ -67,7 +67,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 4 — Transparência: log de atividade + Realtime
 
-**Implementação baseline no repositório:** inserção via REST com `SUPABASE_SERVICE_ROLE_KEY` em `src/Infrastructure/External/supabase_activity_log.py` (eventos após `POST /campaign/generate` e publicação síncrona); front com `useNexusRealtime`, `ActivityFeed` no dashboard. Falta: validar JWT no FastAPI; política de `insert` apenas se algum fluxo escrever com anon; fila/bulk a registar no mesmo log.
+**Implementação baseline no repositório:** inserção via REST com `SUPABASE_SERVICE_ROLE_KEY` em `src/Infrastructure/External/supabase_activity_log.py` (eventos após `POST /campaign/generate`, publicação síncrona, **`campaign/bulk`** e **`campaign/publish/bulk`**); front com `useNexusRealtime`, `ActivityFeed` no dashboard. JWT no FastAPI (SEC-1) fechado no escopo tenant. Falta: políticas RLS/`insert` via anon; UI de progresso em lote (UI-4).
 
 ### Base de dados (Supabase)
 
@@ -81,7 +81,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 | ID | Task | Notas |
 |----|------|--------|
-| AL-4 | Função `log_nexus_activity(user_id, message, level, metadata)` chamada em orquestrador, `MarginGuard` e `BulkPublishService` | **Bulk (`campaign/bulk`):** evento único com `metadata` (total, ok, falhas por `product_id`). Falhas de log não devem derrubar o fluxo principal |
+| AL-4 | Função `log_nexus_activity(user_id, message, level, metadata)` chamada em orquestrador, `MarginGuard` e `BulkPublishService` | **`campaign/bulk`** e **`campaign/publish/bulk`:** evento resumo + metadata (falhas). `MarginGuard` ainda N/A. Falhas de log não devem derrubar o fluxo principal |
 
 ### Frontend
 
@@ -99,7 +99,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 |----|------|--------|
 | SEC-1 | Validar **JWT Supabase** no FastAPI; derivar `user_id` do token, não só do query/body | **Concluído (escopo tenant):** Bearer obrigatório com secret HS256 **ou** URL do projeto (JWKS) em listagens, bulk, by-id, **generate** (incl. `persist: false`), **publish**, `GET /tenant/summary`; `user_id` opcional mas deve coincidir com o token. **Modo dev:** sem secret nem URL do projeto, só `user_id` no body/query. **`POST /exchange/seed`:** só com `ALLOW_EXCHANGE_SEED=1` (dev). Scripts/CI em prod: Bearer. |
 | SEC-2 | Completar SQL `profiles` + `integrations` no Supabase e políticas RLS | [`nexus_saas.sql`](./supabase/nexus_saas.sql) |
-| SEC-3 | Dashboard: gráfico de **lucro/margem real** (quando houver dados de vendas) | Depende de integração marketplace |
+| SEC-3 | Dashboard: gráfico de **lucro/margem real** (quando houver dados de vendas) | **Parcial:** `GET /tenant/metrics/daily` + gráfico no dashboard (campanhas/publicações criadas por dia); lucro real continua a depender de APIs de vendas. |
 
 ---
 
