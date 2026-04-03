@@ -42,6 +42,7 @@ def test_margin_guard_stub_when_lock_acquired(monkeypatch: pytest.MonkeyPatch):
     assert out["margin_activity"]["activity_log"] == "off"
     assert out["price_sources"]["aliexpress"]["pipeline"] == "SH-2"
     assert out["margin_policy"]["pipeline"] == "SH-3"
+    assert out["published_heal"]["enabled"] is False
 
 
 def test_margin_guard_skipped_when_lock_held(monkeypatch: pytest.MonkeyPatch):

@@ -32,9 +32,9 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### C. Sincronização de estoque e preço (self-healing)
 
-- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + snapshot DB + **`margin_watchlist_preview`** + Redis por user (`sh_user_margin_snapshot`) + **`GET /tenant/margin-guard/last`**. **Falta:** preço real marketplace, ações corretivas.
-- [ ] **SH-2** — **(parcial)** Stub consulta **`sh_quote_cache`** antes de devolver preço; ainda sem HTTP/scraper por URL real. **Falta:** fetch, SKU, CAPTCHA/rate limits.
-- [ ] **SH-3** — **(parcial)** `margin_policy` com `violations_found` = candidatos com margem implícita abaixo de `NEXUS_MARGIN_ALERT_PCT` (amostra SH-1). **Falta:** preço de venda real, recalcular, push Meli/Amazon/Shopee.
+- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + snapshot DB + **`margin_watchlist_preview`** + Redis por user + **`GET /tenant/margin-guard/last`** + ramo opt-in **`published_heal`** (campanhas `published`, cotação `aliexpress_supply_client` → cache SH-4, reprecificação + **`run_publish_bulk_for_user`** com `NEXUS_MARGIN_GUARD_AUTO_REPRICE=1`). **Falta:** preço lista real no marketplace (só `products.prices`), ingest automático no cache sem passo manual, fila/approvals.
+- [ ] **SH-2** — **(parcial)** Stub + **`aliexpress_supply_client`** leem **`sh_quote_cache`** por URL real do produto; ainda sem HTTP/scraper/API Ali por defeito. **Falta:** fetch confiável, SKU, CAPTCHA/rate limits.
+- [ ] **SH-3** — **(parcial)** `margin_policy` stub + reprecificação no heal (escala `prices`, republicação). **Falta:** preço de venda real por marketplace (API Meli/Shopee), update incremental vs listing id.
 - [ ] **SH-4** — **(parcial)** Redis: lock tick + **`sh_quote_cache`** (`quote_cache_*_for_product_url`, TTL `NEXUS_SH_QUOTE_CACHE_TTL_SEC`). **Falta:** locks finos por SKU / invalidação.
 - [x] **SH-5** — Celery Beat com tarefa horária `nexus.beat_tick` (inclui stub SH-1 + lock SH-4); desligar com `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=1`. **Falta:** lógica real `check_all_campaigns` / margem.
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — Redis snapshot MarginGuard por user + API + cartão dashboard; activity log opcional ao gravar snapshot; SH-4 quote cache; AL-4; AM-2/AM-3 stub persist.
+Última atualização: **2026-04-03** — SH-1 `published_heal` (cache → DB + republish opt-in); Redis snapshot MarginGuard; SH-4 quote cache; AL-4; AM-2/AM-3 stub persist.
