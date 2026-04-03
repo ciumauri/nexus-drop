@@ -7,6 +7,7 @@ import os
 from typing import Any, Dict, List
 
 from src.Application.Services.aliexpress_mining_stub import run_aliexpress_mining_scan_stub
+from src.Application.Services.margin_guard_tick import run_margin_guard_tick
 from src.Application.Services.shopee_mining_stub import run_shopee_mining_scan_stub
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
@@ -104,9 +105,10 @@ def publish_bulk_task(
 
 @celery_app.task(name="nexus.beat_tick")
 def beat_tick() -> Dict[str, Any]:
-    """Pulso agendado (Celery Beat); placeholder para SH-* (margem, stock, …)."""
+    """Pulso agendado (Celery Beat); inclui stub SH-1 (MarginGuard) + lock Redis SH-4."""
     _log.info("nexus.beat_tick")
-    return {"ok": True, "task": "nexus.beat_tick"}
+    margin = run_margin_guard_tick()
+    return {"ok": True, "task": "nexus.beat_tick", "margin_guard": margin}
 
 
 @celery_app.task(name="nexus.mining_aliexpress_tick")
