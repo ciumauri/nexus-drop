@@ -46,6 +46,9 @@ def run_margin_guard_tick() -> Dict[str, Any]:
     from src.Application.Services.aliexpress_price_stub import (
         run_aliexpress_price_pipeline_stub,
     )
+    from src.Application.Services.margin_policy_stub import (
+        run_margin_policy_check_stub,
+    )
 
     return {
         "status": "stub",
@@ -53,4 +56,5 @@ def run_margin_guard_tick() -> Dict[str, Any]:
         "campaigns_checked": 0,
         "message": "Placeholder: nenhuma campanha analisada.",
         "price_sources": {"aliexpress": run_aliexpress_price_pipeline_stub()},
+        "margin_policy": run_margin_policy_check_stub(),
     }
