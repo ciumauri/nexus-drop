@@ -1,0 +1,35 @@
+# Corre em cada push/PR — sem passos manuais obrigatórios no dia-a-dia do repo.
+name: CI
+
+on:
+  push:
+    branches: [main, master, developer]
+  pull_request:
+    branches: [main, master, developer]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Pytest
+        run: pytest tests/ -q --ignore=tests/test_integration_bulk.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install & typecheck
+        working-directory: web
+        run: npm ci && npx tsc --noEmit

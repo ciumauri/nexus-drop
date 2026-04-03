@@ -41,6 +41,46 @@ services:
       redis:
         condition: service_healthy
 
+  # Celery Beat (dev): agenda automática; em prod usa o serviço `scheduler` do compose.prod.
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: nexus_beat
+    restart: unless-stopped
+    volumes:
+      - .:/app
+      - /app/__pycache__
+    command: >
+      sh -c "celery -A src.Infrastructure.celery_app:app beat --loglevel=info"
+    environment:
+      - DEBUG=true
+      - LOG_LEVEL=info
+      - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_DIRECT_URL=${DATABASE_DIRECT_URL:-}
+      - REDIS_URL=redis://redis:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - MELI_CLIENT_ID=${MELI_CLIENT_ID}
+      - MELI_CLIENT_SECRET=${MELI_CLIENT_SECRET}
+      - MELI_ACCESS_TOKEN=${MELI_ACCESS_TOKEN}
+      - AMAZON_REFRESH_TOKEN=${AMAZON_REFRESH_TOKEN}
+      - AMAZON_LWA_APP_ID=${AMAZON_LWA_APP_ID}
+      - AMAZON_LWA_CLIENT_SECRET=${AMAZON_LWA_CLIENT_SECRET}
+      - AMAZON_AWS_ACCESS_KEY=${AMAZON_AWS_ACCESS_KEY}
+      - AMAZON_AWS_SECRET_KEY=${AMAZON_AWS_SECRET_KEY}
+      - AMAZON_ROLE_ARN=${AMAZON_ROLE_ARN}
+      - SHOPEE_PARTNER_ID=${SHOPEE_PARTNER_ID}
+      - SHOPEE_PARTNER_KEY=${SHOPEE_PARTNER_KEY}
+      - SUPABASE_URL=${SUPABASE_URL:-${NEXT_PUBLIC_SUPABASE_URL:-}}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET:-}
+      - NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=${NEXUS_CELERY_BEAT_SCHEDULE_DISABLED:-}
+      - NEXUS_MINING_ALIEXPRESS_DISABLED=${NEXUS_MINING_ALIEXPRESS_DISABLED:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+
   # Next.js (dev). Produção: Vercel. Host 3010 — evita conflito com serviço local na 3001.
   web:
     build:

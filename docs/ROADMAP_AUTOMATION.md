@@ -17,7 +17,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ### A. Descoberta automática (auto-mining)
 
 - [x] **AM-1** — Extensão de `products`: colunas `source`, `external_url`, `mined_at` (Alembic `005_product_mining`); modelo SQLAlchemy; `MinedProductDraft` em `Application/Schemas/mined_product.py`. **Falta:** ingest dos workers AM-2/3.
-- [ ] **AM-2** — Worker Celery periódico: listas “mais vendidos” **AliExpress** (API/scraper conforme licença; rate limits, filas).
+- [ ] **AM-2** — **(parcial)** `nexus.mining_aliexpress_tick` + stub; Beat diário **ligado por defeito** (04:00 UTC; opt-out `NEXUS_MINING_ALIEXPRESS_DISABLED`); dev sobe `beat` no `docker-compose.dev.yml`, prod usa `scheduler`. **Falta:** API/scraper, persistência minerada.
 - [ ] **AM-3** — Worker Celery idem **Shopee** (região alvo); mesma abstração que AM-2.
 - [ ] **AM-4** — Pipeline: cada SKU passa pelo `CognitiveArbitrageSelector` antes do dashboard; persistir `cognitive_selection` / pecado.
 - [ ] **AM-5** — **(parcial)** `GET /product/list?mined_only=true` filtra por `source` + campos `source`/`external_url`/`mined_at` na resposta; vitrine no dashboard. **Falta:** modelo “oportunidade” dedicado / fila se for assíncrono.
@@ -42,7 +42,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
-- [x] **UI-1** — `GET/PUT /tenant/integrations`; `/settings`; modal dashboard **Ligar lojas** (Dialog + tabs); publicação **Meli** usa credenciais Supabase por `user_id` quando há `access_token`, senão env. **Falta:** Amazon/Shopee por tenant no `PublishCampaignUseCase`; polish wizard multi-passo.
+- [x] **UI-1** — Integrações + publicação com overlay Supabase→env para **Meli**, **Amazon SP-API** e **Shopee** (`build_amazon_adapter_for_user`, `resolve_shopee_for_publish`); Shopee exige `access_token` em integrations ou `SHOPEE_ACCESS_TOKEN`. **Falta:** polish wizard multi-passo.
 - [ ] **UI-2** — **(parcial)** Cartão “Oportunidades mineradas” no dashboard (`mined_only`). **Falta:** vitrine rica (scores AM-4, ações em lote) quando AM-2…4 existirem.
 - [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
 - [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.

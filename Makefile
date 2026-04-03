@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-integration logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-integration ci logs health
 
 # Default target
 help:
@@ -10,7 +10,8 @@ help:
 	@echo "  dev-worker - Dev compose com perfil worker (Celery isolado)"
 	@echo "  worker-local - Celery no host (REDIS_URL no .env; ex. localhost:6380)"
 	@echo "  dev-tools  - Start dev with tools (redis-commander)"
-	@echo "  test       - Run tests"
+	@echo "  test       - Run tests (API em Docker dev)"
+	@echo "  ci         - Gate local: pytest (sem integração) + tsc no web"
 	@echo "  test-bulk  - Limites bulk / fila (BP-5, pytest local)"
 	@echo "  test-integration - Redis + idempotência + /health (carrega .env se existir)"
 	@echo "  lint       - Run code linting"
@@ -74,10 +75,15 @@ deploy: build
 # Testing
 test:
 	@echo "🧪 Running tests..."
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest tests/ -q
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest tests/ -q --ignore=tests/test_integration_bulk.py
 
 test-local:
-	@pytest tests/ -q
+	@pytest tests/ -q --ignore=tests/test_integration_bulk.py
+
+ci: test-local
+	@echo "📦 Typecheck web…"
+	@cd web && npm ci --silent && npx tsc --noEmit
+	@echo "✅ ci OK"
 
 test-bulk:
 	@pytest tests/test_bulk_queue_limits.py tests/test_bulk_idempotency.py -q
@@ -87,7 +93,7 @@ test-integration:
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."
-	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest tests/ --cov=src --cov-report=html
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api pytest tests/ --ignore=tests/test_integration_bulk.py --cov=src --cov-report=html
 
 lint:
 	@echo "🔍 Running linting..."

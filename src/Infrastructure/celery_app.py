@@ -25,6 +25,12 @@ _beat_disabled = os.getenv("NEXUS_CELERY_BEAT_SCHEDULE_DISABLED", "").strip().lo
     "true",
     "yes",
 )
+# AM-2 stub: agenda diária por defeito (sem rede). Opt-out: NEXUS_MINING_ALIEXPRESS_DISABLED=1
+_mining_ali_disabled = os.getenv("NEXUS_MINING_ALIEXPRESS_DISABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 _beat_schedule = {}
 if not _beat_disabled:
     _beat_schedule = {
@@ -33,6 +39,11 @@ if not _beat_disabled:
             "schedule": crontab(minute=0),
         },
     }
+    if not _mining_ali_disabled:
+        _beat_schedule["nexus-mining-aliexpress-daily"] = {
+            "task": "nexus.mining_aliexpress_tick",
+            "schedule": crontab(hour=4, minute=0),
+        }
 
 app.conf.update(
     task_serializer="json",

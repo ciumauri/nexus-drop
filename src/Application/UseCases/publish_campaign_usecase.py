@@ -39,12 +39,22 @@ class PublishCampaignUseCase:
         from src.nexus_runtime import build_meli_adapter_for_user
 
         return build_meli_adapter_for_user(user_id)
+
+    def _amazon_adapter_for(self, user_id: Optional[str]):
+        from src.nexus_runtime import build_amazon_adapter_for_user
+
+        return build_amazon_adapter_for_user(user_id)
+
+    def _shopee_for_publish(self, user_id: Optional[str]):
+        from src.nexus_runtime import resolve_shopee_for_publish
+
+        return resolve_shopee_for_publish(user_id)
     
     def execute(self, campaign: CampaignData, user_id: Optional[str] = None) -> List[PublishResult]:
         """Publica campanha nos marketplaces configurados.
 
-        Com `user_id`, o Meli usa credenciais em Supabase `integrations` (meli) quando há access_token;
-        caso contrário mantém o adaptador configurado por variáveis de ambiente.
+        Com `user_id`, credenciais em Supabase `integrations` fazem overlay sobre env
+        (Meli, Amazon SP-API, Shopee partner + access_token).
         """
         results = []
         meli = self._meli_adapter_for(user_id)
@@ -63,10 +73,10 @@ class PublishCampaignUseCase:
                     error=str(e)
                 ))
         
-        # Publicar na Amazon EUA
-        if "AMAZON_USA" in campaign.target_markets and self.amazon_adapter:
+        amazon = self._amazon_adapter_for(user_id)
+        if "AMAZON_USA" in campaign.target_markets and amazon:
             try:
-                amazon_result = self._publish_to_amazon_usa(campaign)
+                amazon_result = self._publish_to_amazon_usa(campaign, amazon)
                 results.append(amazon_result)
             except Exception as e:
                 results.append(PublishResult(
@@ -76,20 +86,33 @@ class PublishCampaignUseCase:
                     url="",
                     error=str(e)
                 ))
-        
-        # Publicar na Shopee Brasil
-        if "SHOPEE" in campaign.target_markets and self.shopee_adapter:
-            try:
-                shopee_result = self._publish_to_shopee(campaign)
-                results.append(shopee_result)
-            except Exception as e:
-                results.append(PublishResult(
-                    marketplace="SHOPEE",
-                    success=False,
-                    product_id="",
-                    url="",
-                    error=str(e)
-                ))
+
+        shopee_ad, shopee_tok = self._shopee_for_publish(user_id)
+        if "SHOPEE" in campaign.target_markets and shopee_ad:
+            if not (shopee_tok or "").strip():
+                results.append(
+                    PublishResult(
+                        marketplace="SHOPEE",
+                        success=False,
+                        product_id="",
+                        url="",
+                        error="Shopee access_token em falta (integrations ou SHOPEE_ACCESS_TOKEN).",
+                    )
+                )
+            else:
+                try:
+                    shopee_result = self._publish_to_shopee(
+                        campaign, shopee_ad, shopee_tok.strip()
+                    )
+                    results.append(shopee_result)
+                except Exception as e:
+                    results.append(PublishResult(
+                        marketplace="SHOPEE",
+                        success=False,
+                        product_id="",
+                        url="",
+                        error=str(e)
+                    ))
         
         return results
     
@@ -123,7 +146,9 @@ class PublishCampaignUseCase:
             error=None
         )
     
-    def _publish_to_amazon_usa(self, campaign: CampaignData) -> PublishResult:
+    def _publish_to_amazon_usa(
+        self, campaign: CampaignData, amazon_adapter: AmazonAdapter
+    ) -> PublishResult:
         """Publica na Amazon USA"""
         
         best_copy = self._select_best_copy(campaign.copies, "SOBERBA", 6)
@@ -148,7 +173,7 @@ class PublishCampaignUseCase:
         )
         
         # Amazon usa feed system, então retorna resultado do feed
-        feed_result = self.amazon_adapter.submit_feed([amazon_product])
+        feed_result = amazon_adapter.submit_feed([amazon_product])
         
         return PublishResult(
             marketplace="AMAZON_USA",
@@ -158,7 +183,12 @@ class PublishCampaignUseCase:
             error=None
         )
     
-    def _publish_to_shopee(self, campaign: CampaignData) -> PublishResult:
+    def _publish_to_shopee(
+        self,
+        campaign: CampaignData,
+        shopee_adapter: ShopeeAdapter,
+        access_token: str,
+    ) -> PublishResult:
         """Publica na Shopee Brasil"""
         
         best_copy = self._select_best_copy(campaign.copies, "LUXURIA", 3)
@@ -183,7 +213,7 @@ class PublishCampaignUseCase:
             }
         )
         
-        result = self.shopee_adapter.add_item(shopee_product, "access_token_placeholder")
+        result = shopee_adapter.add_item(shopee_product, access_token)
         
         return PublishResult(
             marketplace="SHOPEE",
