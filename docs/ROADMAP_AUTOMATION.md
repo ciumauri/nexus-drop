@@ -32,7 +32,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### C. Sincronização de estoque e preço (self-healing)
 
-- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` no pulso `nexus.beat_tick` (stub; opt-out `NEXUS_MARGIN_GUARD_DISABLED`). **Falta:** consultar campanhas/publicações ativas, custo em DB, APIs de preço.
+- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + `load_margin_guard_db_snapshot()` (contagens `ready`/`published` e publicações OK; campo `db_snapshot` no resultado). **Falta:** cruzar custo vs preço de venda, APIs de marketplace, ações corretivas.
 - [ ] **SH-2** — **(parcial)** `run_aliexpress_price_pipeline_stub()` acoplado ao pulso SH-1 (`price_sources.aliexpress`). **Falta:** HTTP scraper/API, URL/SKU por produto, CAPTCHA/rate limits, cache Redis (SH-4).
 - [ ] **SH-3** — **(parcial)** `run_margin_policy_check_stub()` no pulso SH-1 (`margin_policy`); limiar `NEXUS_MARGIN_ALERT_PCT` (defeito 15). **Falta:** comparar custo vs preço de venda, recalcular copies/preços, push Meli/Amazon/Shopee.
 - [ ] **SH-4** — **(parcial)** Redis: idempotência/task owner + **lock `nexus:sh:margin_tick_lock`** no tick SH (dedup entre workers; TTL `NEXUS_SH_MARGIN_LOCK_TTL_SEC`). **Falta:** cache de cotações / locks finos por SKU.
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — SH-3 stub (limiar margem) no pulso SH-1; SH-2 stub; AM-4 parcial; SH-1/SH-4 parciais.
+Última atualização: **2026-04-03** — SH-1 lê contagens reais em DB no pulso; SH-2/SH-3 stubs; AM-4 parcial; SH-4 lock.

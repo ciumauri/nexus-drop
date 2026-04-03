@@ -39,8 +39,16 @@ def run_margin_guard_tick() -> Dict[str, Any]:
             "campaigns_checked": 0,
         }
 
+    from src.Application.Services.margin_guard_snapshot import (
+        load_margin_guard_db_snapshot,
+    )
+
+    snapshot = load_margin_guard_db_snapshot()
+    n_eligible = snapshot.get("campaigns_eligible", 0)
     logger.info(
-        "margin_guard_tick: stub SH-1 — sem scan de campanhas/publicações (MarginGuard real pendente)"
+        "margin_guard_tick: stub SH-1 — %s campanhas ready/published, %s publicações OK (sem análise de margem)",
+        n_eligible,
+        snapshot.get("publications_success_count", 0),
     )
 
     from src.Application.Services.aliexpress_price_stub import (
@@ -53,8 +61,9 @@ def run_margin_guard_tick() -> Dict[str, Any]:
     return {
         "status": "stub",
         "pipeline": "SH-1",
-        "campaigns_checked": 0,
-        "message": "Placeholder: nenhuma campanha analisada.",
+        "campaigns_checked": n_eligible,
+        "db_snapshot": snapshot,
+        "message": "Placeholder: contagens DB apenas; análise de margem/custo pendente.",
         "price_sources": {"aliexpress": run_aliexpress_price_pipeline_stub()},
         "margin_policy": run_margin_policy_check_stub(),
     }
