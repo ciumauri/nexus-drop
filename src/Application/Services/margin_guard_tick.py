@@ -60,9 +60,14 @@ def run_margin_guard_tick() -> Dict[str, Any]:
     from src.Application.Services.aliexpress_price_stub import (
         run_aliexpress_price_pipeline_stub,
     )
+    from src.Application.Services.margin_guard_activity import (
+        maybe_log_thin_margin_events,
+    )
     from src.Application.Services.margin_policy_stub import (
         run_margin_policy_check_stub,
     )
+
+    activity = maybe_log_thin_margin_events(preview)
 
     return {
         "status": "stub",
@@ -70,6 +75,7 @@ def run_margin_guard_tick() -> Dict[str, Any]:
         "campaigns_checked": n_eligible,
         "db_snapshot": snapshot,
         "margin_watchlist_preview": preview,
+        "margin_activity": activity,
         "message": "Snapshot + pré-visualização margem (custo vs prices.USD); sem ações em marketplace.",
         "price_sources": {"aliexpress": run_aliexpress_price_pipeline_stub()},
         "margin_policy": run_margin_policy_check_stub(

@@ -39,6 +39,7 @@ def test_margin_guard_stub_when_lock_acquired(monkeypatch: pytest.MonkeyPatch):
     assert out["margin_watchlist_preview"] == prev
     assert out["margin_policy"]["violations_found"] == 1
     assert out["margin_policy"]["pricing_rows_evaluated"] == 2
+    assert out["margin_activity"]["activity_log"] == "off"
     assert out["price_sources"]["aliexpress"]["pipeline"] == "SH-2"
     assert out["margin_policy"]["pipeline"] == "SH-3"
 

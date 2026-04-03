@@ -62,6 +62,7 @@ def load_margin_watchlist_preview(*, limit: int = 15) -> Dict[str, Any]:
                 {
                     "campaign_id": camp.id,
                     "product_id": prod.id,
+                    "campaign_user_id": camp.user_id,
                     "campaign_status": camp.status,
                     "cost_usd": cost,
                     "list_price_usd": list_f,
