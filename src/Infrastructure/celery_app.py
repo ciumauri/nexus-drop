@@ -31,6 +31,12 @@ _mining_ali_disabled = os.getenv("NEXUS_MINING_ALIEXPRESS_DISABLED", "").strip()
     "true",
     "yes",
 )
+# AM-3 stub: idem Shopee. Opt-out: NEXUS_MINING_SHOPEE_DISABLED=1
+_mining_shopee_disabled = os.getenv("NEXUS_MINING_SHOPEE_DISABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 _beat_schedule = {}
 if not _beat_disabled:
     _beat_schedule = {
@@ -43,6 +49,11 @@ if not _beat_disabled:
         _beat_schedule["nexus-mining-aliexpress-daily"] = {
             "task": "nexus.mining_aliexpress_tick",
             "schedule": crontab(hour=4, minute=0),
+        }
+    if not _mining_shopee_disabled:
+        _beat_schedule["nexus-mining-shopee-daily"] = {
+            "task": "nexus.mining_shopee_tick",
+            "schedule": crontab(hour=5, minute=0),
         }
 
 app.conf.update(

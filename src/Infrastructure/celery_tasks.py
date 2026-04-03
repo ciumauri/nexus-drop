@@ -7,6 +7,7 @@ import os
 from typing import Any, Dict, List
 
 from src.Application.Services.aliexpress_mining_stub import run_aliexpress_mining_scan_stub
+from src.Application.Services.shopee_mining_stub import run_shopee_mining_scan_stub
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
 from src.Infrastructure.celery_app import app as celery_app
@@ -112,3 +113,9 @@ def beat_tick() -> Dict[str, Any]:
 def mining_aliexpress_tick() -> Dict[str, Any]:
     """AM-2: scan AliExpress (stub até haver API/scraper e persistência)."""
     return run_aliexpress_mining_scan_stub()
+
+
+@celery_app.task(name="nexus.mining_shopee_tick")
+def mining_shopee_tick() -> Dict[str, Any]:
+    """AM-3: scan Shopee por região (stub até haver API e persistência)."""
+    return run_shopee_mining_scan_stub()

@@ -18,7 +18,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - [x] **AM-1** — Extensão de `products`: colunas `source`, `external_url`, `mined_at` (Alembic `005_product_mining`); modelo SQLAlchemy; `MinedProductDraft` em `Application/Schemas/mined_product.py`. **Falta:** ingest dos workers AM-2/3.
 - [ ] **AM-2** — **(parcial)** `nexus.mining_aliexpress_tick` + stub; Beat diário **ligado por defeito** (04:00 UTC; opt-out `NEXUS_MINING_ALIEXPRESS_DISABLED`); dev sobe `beat` no `docker-compose.dev.yml`, prod usa `scheduler`. **Falta:** API/scraper, persistência minerada.
-- [ ] **AM-3** — Worker Celery idem **Shopee** (região alvo); mesma abstração que AM-2.
+- [ ] **AM-3** — **(parcial)** `nexus.mining_shopee_tick` + stub; Beat diário **05:00 UTC** (opt-out `NEXUS_MINING_SHOPEE_DISABLED`; região `NEXUS_MINING_SHOPEE_REGION`, defeito BR). **Falta:** Open Platform / ingest e persistência.
 - [ ] **AM-4** — Pipeline: cada SKU passa pelo `CognitiveArbitrageSelector` antes do dashboard; persistir `cognitive_selection` / pecado.
 - [ ] **AM-5** — **(parcial)** `GET /product/list?mined_only=true` filtra por `source` + campos `source`/`external_url`/`mined_at` na resposta; vitrine no dashboard. **Falta:** modelo “oportunidade” dedicado / fila se for assíncrono.
 
