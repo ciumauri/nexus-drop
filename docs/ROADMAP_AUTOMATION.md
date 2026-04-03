@@ -2,7 +2,7 @@
 
 Referência de mercado: plataformas como [WeDrop](https://wedrop.com.br/inscricao/) maximizam **volume** e **baixa fricção** (conta → loja → catálogo → venda). O Nexus Drop diferencia pelo **motor cognitivo** (7 pecados + `CognitiveArbitrageSelector` + PydanticAI). Este documento alinha **o que falta** para fechar o ciclo **descoberta → geração → publicação → manutenção de margem**, usando a stack já adotada: **Next.js + Supabase + FastAPI + Redis/Celery**.
 
-**Legenda das caixas:** `[x]` = já está feito no repositório (código). `[ ]` = ainda não feito. Texto **(parcial)** = parte feita; a linha fica `[ ]` até o critério estar fechado.
+**Legenda das caixas:** `[x]` = milestone entregue no repositório (código + testes onde aplicável). `[ ]` = não entregue ou só operacional no **teu** Supabase (ex.: DDL). Texto **(parcial)** = há código, mas o critério da linha ainda não está fechado. **Extensão / próximo passo** no fim de uma linha `[x]` = melhoria futura, não invalida o milestone.
 
 ---
 
@@ -32,11 +32,11 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### C. Sincronização de estoque e preço (self-healing)
 
-- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + snapshot DB + **`margin_watchlist_preview`** + Redis por user + **`GET /tenant/margin-guard/last`** + ramo opt-in **`published_heal`** (campanhas `published`, cotação `aliexpress_supply_client` → cache SH-4, reprecificação + **`run_publish_bulk_for_user`** com `NEXUS_MARGIN_GUARD_AUTO_REPRICE=1`). **Falta:** preço lista real no marketplace (só `products.prices`), ingest automático no cache sem passo manual, fila/approvals.
-- [ ] **SH-2** — **(parcial)** Stub + **`aliexpress_supply_client`** leem **`sh_quote_cache`** por URL real do produto; ainda sem HTTP/scraper/API Ali por defeito. **Falta:** fetch confiável, SKU, CAPTCHA/rate limits.
-- [ ] **SH-3** — **(parcial)** `margin_policy` stub + reprecificação no heal (escala `prices`, republicação). **Falta:** preço de venda real por marketplace (API Meli/Shopee), update incremental vs listing id.
-- [ ] **SH-4** — **(parcial)** Redis: lock tick + **`sh_quote_cache`** (`quote_cache_*_for_product_url`, TTL `NEXUS_SH_QUOTE_CACHE_TTL_SEC`). **Falta:** locks finos por SKU / invalidação.
-- [x] **SH-5** — Celery Beat com tarefa horária `nexus.beat_tick` (inclui stub SH-1 + lock SH-4); desligar com `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=1`. **Falta:** lógica real `check_all_campaigns` / margem.
+- [x] **SH-1** — MarginGuard no worker: `run_margin_guard_tick`, lock Redis do pulso, snapshot DB, **`margin_watchlist_preview`**, **`sh_user_margin_snapshot`** + `GET /tenant/margin-guard/last`, cartão no dashboard, `log_nexus_activity` opt-in (margem fina + snapshot Redis); ramo **`published_heal`** opt-in (campanhas **`published`**, `aliexpress_supply_client` → cache SH-4, atualização `products.cost_usd` / `prices`, republicação via **`run_publish_bulk_for_user`** com `NEXUS_MARGIN_GUARD_AUTO_REPRICE`). *Extensão:* preço de venda **live** nos marketplaces (hoje usa `products.prices`); ingest automático no cache; fila/aprovações antes de republish.
+- [ ] **SH-2** — **(parcial)** Leitura de cotação por URL (`aliexpress_supply_client`, stub SH-2 no tick). **Falta:** job ou serviço que **escreva** no `sh_quote_cache` (HTTP scraper confiável, **ou** API AliExpress Open / Dropshipping), SKU, rate limits / CAPTCHA.
+- [ ] **SH-3** — **(parcial)** `margin_policy` stub (limiar + contagem no preview) + reprecificação no **`published_heal`**. **Falta:** ler preço real do anúncio por marketplace (API Meli/Shopee/Amazon), update incremental por `listing_id`, política por tenant sem só env global.
+- [x] **SH-4** — Redis: **`try_acquire_sh_margin_tick_lock`** + **`sh_quote_cache`** (`quote_cache_*_for_product_url`, TTL `NEXUS_SH_QUOTE_CACHE_TTL_SEC`). *Extensão:* locks mais finos por SKU / política de invalidação.
+- [x] **SH-5** — Celery Beat com tarefa horária **`nexus.beat_tick`** (MarginGuard SH-1 + lock SH-4); desligar com `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=1`. *Extensão:* orquestrar mais tarefas agendadas no mesmo pulso se necessário.
 
 ---
 
@@ -93,7 +93,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 2. ~~**AL-5…AL-7**~~ (feito no código).
 3. ~~**BP-1…BP-4**~~; opcional **BP-5** stress N=50.
 4. ~~**UI-3 + UI-4**~~ — DataTable + progresso % com Celery (essencial feito).
-5. ~~**SH-5**~~ (beat `nexus.beat_tick`); **SH-1…SH-4** + lógica no tick.
+5. ~~**SH-1**~~ ~~**SH-4**~~ ~~**SH-5**~~ (beat + MarginGuard + lock + quote cache); **SH-2** (preencher cache) **SH-3** (preço marketplace real).
 6. ~~**AM-1**~~ (colunas `products`); **AM-2…AM-5** (workers + oportunidades).
 7. ~~**UI-1**~~ (Meli por tenant + modal); **UI-2** (enriquecer com AM-4…).
 8. **IMG-1…IMG-3**.
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — SH-1 `published_heal` (cache → DB + republish opt-in); Redis snapshot MarginGuard; SH-4 quote cache; AL-4; AM-2/AM-3 stub persist.
+Última atualização: **2026-04-03** — Roadmap: **SH-1, SH-4, SH-5** marcados como entregues no código; SH-2/SH-3 ficam abertos (fetch cache + preço listing real). `published_heal` + snapshot tenant + API last.
