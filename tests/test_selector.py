@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from src.Application.Services.selector import (
     CognitiveArbitrageSelector,
     SelectionResult,
+    cognitive_selection_record,
     merge_sin_order,
     _heuristic_selection,
 )
@@ -21,6 +22,19 @@ def test_merge_sin_order_puts_primary_first():
 def test_merge_sin_order_unknown_primary_keeps_heuristic():
     order = merge_sin_order("INVALID", ["A", "B"])
     assert order == ["A", "B"]
+
+
+def test_cognitive_selection_record_shape():
+    r = SelectionResult(
+        pecado_primario="GULA",
+        justificativa="Kit cozinha volume.",
+        temperatura_copy=0.6,
+    )
+    d = cognitive_selection_record(r, True, "gemini-test")
+    assert d["pecado_primario"] == "GULA"
+    assert d["selector_llm"] is True
+    assert d["selector_model"] == "gemini-test"
+    assert d["temperatura_copy"] == 0.6
 
 
 def test_selection_result_validation():

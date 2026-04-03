@@ -1,0 +1,45 @@
+"""AM-4: classificar produto com CognitiveArbitrageSelector e persistir em `products`."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from src.Application.Services.selector import (
+    CognitiveArbitrageSelector,
+    cognitive_selection_record,
+)
+
+
+def score_product_cognitive(
+    *,
+    product_id: int,
+    user_id: Optional[str],
+    selector: CognitiveArbitrageSelector,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Grava `cognitive_selection` na linha do produto. Sem `force`, devolve cache se já existir."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import ProductRepository
+
+    db = SessionLocal()
+    try:
+        pr = ProductRepository(db)
+        prod = pr.get_by_id(product_id)
+        if prod is None:
+            raise ValueError("Produto não encontrado.")
+        if user_id and prod.user_id and prod.user_id != user_id:
+            raise ValueError("Produto não pertence ao utilizador.")
+        if prod.cognitive_selection and not force:
+            return {"cognitive_selection": prod.cognitive_selection, "cached": True}
+
+        url = (prod.aliexpress_url or "") or (prod.external_url or "") or ""
+        selection, used_llm = selector.select(
+            product_title=prod.name,
+            description="",
+            aliexpress_url=url,
+        )
+        payload = cognitive_selection_record(selection, used_llm, selector.model_name)
+        pr.update(product_id, {"cognitive_selection": payload})
+        return {"cognitive_selection": payload, "cached": False}
+    finally:
+        db.close()

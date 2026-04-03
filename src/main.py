@@ -34,6 +34,7 @@ from src.Infrastructure.bulk_idempotency import (
     store_bulk_task_mapping,
 )
 from src.Infrastructure.task_owner_store import task_owner_get, task_owner_set
+from src.Application.Services.product_cognitive_service import score_product_cognitive
 from src.nexus_runtime import (
     get_amazon_adapter,
     get_meli_adapter,
@@ -68,6 +69,14 @@ class ProductRequest(BaseModel):
     user_id: Optional[str] = Field(
         default=None,
         description="Supabase auth.user.id (para filtrar campanhas por utilizador).",
+    )
+    source: Optional[str] = Field(
+        default=None,
+        description="Proveniência auto-mining (AM-*), gravada em products.source",
+    )
+    external_url: Optional[str] = Field(
+        default=None,
+        description="URL na fonte externa (paralelo a aliexpress_url quando aplicável)",
     )
 
     @model_validator(mode="after")
@@ -935,11 +944,38 @@ def list_products(
                 "source": p.source,
                 "external_url": p.external_url,
                 "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
+                "cognitive_selection": p.cognitive_selection,
             }
             for p in rows
         ]
     finally:
         db.close()
+
+
+@app.post("/product/{product_id}/cognitive-score")
+def product_cognitive_score(
+    product_id: int,
+    force: bool = False,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """AM-4: corre o selector cognitivo e grava `products.cognitive_selection` (heurística ou LLM)."""
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    orch = get_orchestrator()
+    try:
+        return score_product_cognitive(
+            product_id=product_id,
+            user_id=uid,
+            selector=orch.selector,
+            force=force,
+        )
+    except ValueError as e:
+        msg = str(e)
+        if "não encontrado" in msg:
+            raise HTTPException(status_code=404, detail=msg) from e
+        if "não pertence" in msg:
+            raise HTTPException(status_code=403, detail=msg) from e
+        raise HTTPException(status_code=400, detail=msg) from e
 
 
 @app.get("/publication/list")

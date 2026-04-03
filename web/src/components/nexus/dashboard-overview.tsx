@@ -57,6 +57,13 @@ type ChartRow = {
   publicacoes: number;
 };
 
+type ProductCognitiveSelection = {
+  pecado_primario?: string;
+  justificativa?: string;
+  temperatura_copy?: number;
+  selector_llm?: boolean;
+} | null;
+
 type MinedProductRow = {
   product_id: number;
   name: string;
@@ -65,6 +72,7 @@ type MinedProductRow = {
   external_url?: string | null;
   mined_at?: string | null;
   aliexpress_url?: string | null;
+  cognitive_selection?: ProductCognitiveSelection;
 };
 
 function formatDayLabel(isoDate: string): string {
@@ -81,6 +89,7 @@ export function DashboardOverview() {
   const [statsError, setStatsError] = useState<string | null>(null);
   const [minedProducts, setMinedProducts] = useState<MinedProductRow[] | null>(null);
   const [minedError, setMinedError] = useState<string | null>(null);
+  const [cognitiveBusyId, setCognitiveBusyId] = useState<number | null>(null);
   const { logs, error } = useNexusRealtime(userId);
   const showStatsSkeleton = Boolean(userId && summary === null && !statsError);
   const showChartSkeleton = Boolean(userId && dailyMetrics === null && !statsError);
@@ -203,6 +212,34 @@ export function DashboardOverview() {
     };
   }, [userId]);
 
+  async function classifyMinedProduct(productId: number) {
+    if (!userId) return;
+    setCognitiveBusyId(productId);
+    setMinedError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const q = new URLSearchParams({ user_id: userId });
+      const res = await fetch(`/api/nexus/product/${productId}/cognitive-score?${q}`, {
+        method: "POST",
+        headers: { ...auth },
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const body = (await res.json()) as { cognitive_selection?: ProductCognitiveSelection };
+      setMinedProducts((prev) => {
+        if (!prev) return prev;
+        return prev.map((row) =>
+          row.product_id === productId
+            ? { ...row, cognitive_selection: body.cognitive_selection ?? row.cognitive_selection }
+            : row,
+        );
+      });
+    } catch (e) {
+      setMinedError(e instanceof Error ? e.message : "Falha ao classificar.");
+    } finally {
+      setCognitiveBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -262,8 +299,8 @@ export function DashboardOverview() {
         <CardHeader>
           <CardTitle>Oportunidades mineradas</CardTitle>
           <CardDescription>
-            Produtos com <code className="text-xs">source</code> (pipeline AM-*). Vazio até os workers preencherem a
-            base.
+            Produtos com <code className="text-xs">source</code> (pipeline AM-*). Classificação cognitiva (pecado
+            capital) em <code className="text-xs">cognitive_selection</code> — AM-4.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -299,7 +336,21 @@ export function DashboardOverview() {
                         : ""}
                     </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {p.cognitive_selection?.pecado_primario ? (
+                      <Badge variant="secondary" className="text-xs">
+                        {p.cognitive_selection.pecado_primario}
+                      </Badge>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={cognitiveBusyId === p.product_id}
+                        onClick={() => void classifyMinedProduct(p.product_id)}
+                        className="text-xs rounded-md border border-border bg-background px-2 py-1 hover:bg-muted disabled:opacity-50"
+                      >
+                        {cognitiveBusyId === p.product_id ? "…" : "Classificar"}
+                      </button>
+                    )}
                     <Badge variant="outline" className="tabular-nums">
                       US$ {p.cost_usd.toFixed(2)}
                     </Badge>

@@ -49,6 +49,19 @@ class SelectionResult(BaseModel):
     )
 
 
+def cognitive_selection_record(
+    selection: SelectionResult, used_llm: bool, model_name: str
+) -> dict:
+    """Payload persistível em `products.cognitive_selection` / `campaigns.cognitive_selection`."""
+    return {
+        "pecado_primario": selection.pecado_primario,
+        "justificativa": selection.justificativa,
+        "temperatura_copy": selection.temperatura_copy,
+        "selector_model": model_name,
+        "selector_llm": used_llm,
+    }
+
+
 BUSINESS_RULES_TEXT = """
 REGRAS DE NEGÓCIO (use como âncora; o produto pode exigir exceção bem fundamentada):
 

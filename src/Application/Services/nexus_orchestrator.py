@@ -2,6 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from src.Application.Services.selector import (
     CognitiveArbitrageSelector,
+    cognitive_selection_record,
     merge_sin_order,
 )
 from src.Domain.Marketing.frameworks import EmotionalSins
@@ -106,13 +107,9 @@ class NexusOrchestrator:
         for sin in primary_sins:
             image_prompts[sin] = self.visual_factory.generate_prompt(product.name, sin)
 
-        cognitive_payload = {
-            "pecado_primario": selection.pecado_primario,
-            "justificativa": selection.justificativa,
-            "temperatura_copy": selection.temperatura_copy,
-            "selector_model": self.selector.model_name,
-            "selector_llm": used_llm,
-        }
+        cognitive_payload = cognitive_selection_record(
+            selection, used_llm, self.selector.model_name
+        )
 
         strategy: Dict[str, Any] = {
             "framework": "ImpulseFramework",
@@ -142,20 +139,24 @@ class NexusOrchestrator:
                             raise ValueError(f"Produto {existing_product_id} não encontrado.")
                         pr.update(
                             existing_product_id,
-                            {"prices": prices},
+                            {"prices": prices, "cognitive_selection": cognitive_payload},
                         )
                         product_id = existing_product_id
                     else:
-                        prod_row = pr.create(
-                            {
-                                "user_id": user_id,
-                                "name": product.name[:255],
-                                "cost_usd": product.cost_usd,
-                                "aliexpress_url": url or None,
-                                "prices": prices,
-                                "status": "active",
-                            }
-                        )
+                        create_kw: Dict[str, Any] = {
+                            "user_id": user_id,
+                            "name": product.name[:255],
+                            "cost_usd": product.cost_usd,
+                            "aliexpress_url": url or None,
+                            "prices": prices,
+                            "status": "active",
+                            "cognitive_selection": cognitive_payload,
+                        }
+                        if product_data.get("source"):
+                            create_kw["source"] = str(product_data["source"])[:64]
+                        if product_data.get("external_url"):
+                            create_kw["external_url"] = str(product_data["external_url"]) or None
+                        prod_row = pr.create(create_kw)
                         product_id = prod_row.id
                     camp = cr.create(
                         {
