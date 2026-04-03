@@ -32,9 +32,9 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### C. Sincronização de estoque e preço (self-healing)
 
-- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + `load_margin_guard_db_snapshot()` (contagens `ready`/`published` e publicações OK; campo `db_snapshot` no resultado). **Falta:** cruzar custo vs preço de venda, APIs de marketplace, ações corretivas.
+- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + snapshot DB + **`margin_watchlist_preview`** (custo vs `prices.USD`, margem implícita vs limiar SH-3). **Falta:** preço real marketplace, APIs, ações corretivas.
 - [ ] **SH-2** — **(parcial)** `run_aliexpress_price_pipeline_stub()` acoplado ao pulso SH-1 (`price_sources.aliexpress`). **Falta:** HTTP scraper/API, URL/SKU por produto, CAPTCHA/rate limits, cache Redis (SH-4).
-- [ ] **SH-3** — **(parcial)** `run_margin_policy_check_stub()` no pulso SH-1 (`margin_policy`); limiar `NEXUS_MARGIN_ALERT_PCT` (defeito 15). **Falta:** comparar custo vs preço de venda, recalcular copies/preços, push Meli/Amazon/Shopee.
+- [ ] **SH-3** — **(parcial)** `margin_policy` com `violations_found` = candidatos com margem implícita abaixo de `NEXUS_MARGIN_ALERT_PCT` (amostra SH-1). **Falta:** preço de venda real, recalcular, push Meli/Amazon/Shopee.
 - [ ] **SH-4** — **(parcial)** Redis: idempotência/task owner + **lock `nexus:sh:margin_tick_lock`** no tick SH (dedup entre workers; TTL `NEXUS_SH_MARGIN_LOCK_TTL_SEC`). **Falta:** cache de cotações / locks finos por SKU.
 - [x] **SH-5** — Celery Beat com tarefa horária `nexus.beat_tick` (inclui stub SH-1 + lock SH-4); desligar com `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=1`. **Falta:** lógica real `check_all_campaigns` / margem.
 

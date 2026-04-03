@@ -41,14 +41,20 @@ def run_margin_guard_tick() -> Dict[str, Any]:
 
     from src.Application.Services.margin_guard_snapshot import (
         load_margin_guard_db_snapshot,
+        load_margin_watchlist_preview,
     )
 
     snapshot = load_margin_guard_db_snapshot()
+    preview = load_margin_watchlist_preview(limit=15)
     n_eligible = snapshot.get("campaigns_eligible", 0)
+    thin = int(preview.get("thin_margin_count") or 0)
+    ev = int(preview.get("evaluated_with_price") or 0)
     logger.info(
-        "margin_guard_tick: stub SH-1 — %s campanhas ready/published, %s publicações OK (sem análise de margem)",
+        "margin_guard_tick: SH-1 — %s campanhas eligible, %s pubs OK; preview %s linhas, %s margem < limiar",
         n_eligible,
         snapshot.get("publications_success_count", 0),
+        len(preview.get("rows") or []),
+        thin,
     )
 
     from src.Application.Services.aliexpress_price_stub import (
@@ -63,7 +69,11 @@ def run_margin_guard_tick() -> Dict[str, Any]:
         "pipeline": "SH-1",
         "campaigns_checked": n_eligible,
         "db_snapshot": snapshot,
-        "message": "Placeholder: contagens DB apenas; análise de margem/custo pendente.",
+        "margin_watchlist_preview": preview,
+        "message": "Snapshot + pré-visualização margem (custo vs prices.USD); sem ações em marketplace.",
         "price_sources": {"aliexpress": run_aliexpress_price_pipeline_stub()},
-        "margin_policy": run_margin_policy_check_stub(),
+        "margin_policy": run_margin_policy_check_stub(
+            thin_margin_candidates=thin,
+            pricing_rows_evaluated=ev,
+        ),
     }
