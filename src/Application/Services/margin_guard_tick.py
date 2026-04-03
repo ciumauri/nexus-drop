@@ -42,9 +42,15 @@ def run_margin_guard_tick() -> Dict[str, Any]:
     logger.info(
         "margin_guard_tick: stub SH-1 — sem scan de campanhas/publicações (MarginGuard real pendente)"
     )
+
+    from src.Application.Services.aliexpress_price_stub import (
+        run_aliexpress_price_pipeline_stub,
+    )
+
     return {
         "status": "stub",
         "pipeline": "SH-1",
         "campaigns_checked": 0,
         "message": "Placeholder: nenhuma campanha analisada.",
+        "price_sources": {"aliexpress": run_aliexpress_price_pipeline_stub()},
     }

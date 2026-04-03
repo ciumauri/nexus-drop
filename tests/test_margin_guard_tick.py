@@ -21,6 +21,7 @@ def test_margin_guard_stub_when_lock_acquired(monkeypatch: pytest.MonkeyPatch):
         out = run_margin_guard_tick()
     assert out["status"] == "stub"
     assert out["campaigns_checked"] == 0
+    assert out["price_sources"]["aliexpress"]["pipeline"] == "SH-2"
 
 
 def test_margin_guard_skipped_when_lock_held(monkeypatch: pytest.MonkeyPatch):
