@@ -24,7 +24,9 @@ def _client() -> Optional[redis.Redis]:
     return redis.from_url(url, decode_responses=True)
 
 
-def store_user_margin_snapshots_from_tick(margin_guard: Dict[str, Any]) -> None:
+def store_user_margin_snapshots_from_tick(
+    margin_guard: Dict[str, Any],
+) -> List[Dict[str, Any]]:
     """
     Grava um JSON por `campaign_user_id` presente no preview (último tick com status stub).
     Opt-out: NEXUS_SH_USER_MARGIN_SNAPSHOT_DISABLED=1
@@ -34,17 +36,17 @@ def store_user_margin_snapshots_from_tick(margin_guard: Dict[str, Any]) -> None:
         "true",
         "yes",
     ):
-        return
+        return []
     if margin_guard.get("status") != "stub":
-        return
+        return []
     preview = margin_guard.get("margin_watchlist_preview") or {}
     rows_in = preview.get("rows") or []
     if not rows_in:
-        return
+        return []
 
     r = _client()
     if r is None:
-        return
+        return []
 
     by_uid: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for rrow in rows_in:
@@ -65,6 +67,7 @@ def store_user_margin_snapshots_from_tick(margin_guard: Dict[str, Any]) -> None:
     ttl = max(300, min(int(_DEFAULT_TTL), 86400))
     mp = margin_guard.get("margin_policy") or {}
     now = datetime.now(timezone.utc).isoformat()
+    written: List[Dict[str, Any]] = []
     for uid, rows in by_uid.items():
         thin = sum(1 for x in rows if x.get("below_threshold"))
         blob = {
@@ -76,8 +79,17 @@ def store_user_margin_snapshots_from_tick(margin_guard: Dict[str, Any]) -> None:
         }
         try:
             r.setex(f"{_KEY_PREFIX}{uid}", ttl, json.dumps(blob, separators=(",", ":")))
+            written.append(
+                {
+                    "user_id": uid,
+                    "thin_margin_count": thin,
+                    "preview_row_count": len(rows),
+                    "threshold_pct": preview.get("threshold_pct"),
+                }
+            )
         except redis.RedisError as e:
             logger.warning("user_margin_snapshot set falhou: %s", e)
+    return written
 
 
 def get_user_margin_snapshot(user_id: str) -> Optional[Dict[str, Any]]:

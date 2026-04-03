@@ -69,7 +69,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### Backend
 
-- [ ] **AL-4** — **(parcial)** `log_nexus_activity` em orquestrador + bulk + **MarginGuard** (margem fina no preview, opt-in `NEXUS_THIN_MARGIN_ACTIVITY_LOG=1`). **Falta:** mais eventos SH (preço real, recálculo).
+- [ ] **AL-4** — **(parcial)** `log_nexus_activity` em orquestrador + bulk + **MarginGuard** (margem fina no preview, opt-in `NEXUS_THIN_MARGIN_ACTIVITY_LOG=1`; snapshot Redis por user, opt-in `NEXUS_SH_USER_MARGIN_SNAPSHOT_ACTIVITY_LOG=1`). **Falta:** mais eventos SH (preço real, recálculo).
 
 ### Frontend
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — Redis snapshot MarginGuard por user + API + cartão dashboard; SH-4 quote cache; AL-4; AM-2/AM-3 stub persist.
+Última atualização: **2026-04-03** — Redis snapshot MarginGuard por user + API + cartão dashboard; activity log opcional ao gravar snapshot; SH-4 quote cache; AL-4; AM-2/AM-3 stub persist.

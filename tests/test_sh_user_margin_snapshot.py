@@ -8,8 +8,9 @@ from src.Infrastructure import sh_user_margin_snapshot as snap
 def test_store_skips_when_not_stub():
     fake = MagicMock()
     with patch.object(snap, "_client", return_value=fake):
-        snap.store_user_margin_snapshots_from_tick({"status": "skipped"})
+        out = snap.store_user_margin_snapshots_from_tick({"status": "skipped"})
     fake.setex.assert_not_called()
+    assert out == []
 
 
 def test_store_writes_per_user(monkeypatch: pytest.MonkeyPatch):
@@ -43,8 +44,12 @@ def test_store_writes_per_user(monkeypatch: pytest.MonkeyPatch):
         "margin_policy": {"violations_found": 1},
     }
     with patch.object(snap, "_client", return_value=fake):
-        snap.store_user_margin_snapshots_from_tick(margin)
+        written = snap.store_user_margin_snapshots_from_tick(margin)
     assert fake.setex.call_count == 1
+    assert len(written) == 1
+    assert written[0]["user_id"] == "u1"
+    assert written[0]["thin_margin_count"] == 1
+    assert written[0]["preview_row_count"] == 2
     key = fake.setex.call_args[0][0]
     assert key.endswith("u1")
 

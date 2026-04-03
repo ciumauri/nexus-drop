@@ -74,3 +74,54 @@ def maybe_log_thin_margin_events(preview: Dict[str, Any]) -> Dict[str, Any]:
             )
 
     return {"activity_log": "sent", "users_notified": ok, "users_with_thin": len(by_user)}
+
+
+def maybe_log_sh_user_snapshot_stored(
+    summaries: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    AL-4 — após gravar Redis `sh_user_margin_snapshot`, opcionalmente regista info no feed.
+    `NEXUS_SH_USER_MARGIN_SNAPSHOT_ACTIVITY_LOG=1`
+    """
+    enabled = os.getenv(
+        "NEXUS_SH_USER_MARGIN_SNAPSHOT_ACTIVITY_LOG", ""
+    ).strip().lower() in ("1", "true", "yes")
+    if not enabled:
+        return {"snapshot_activity": "off"}
+    if not summaries:
+        return {"snapshot_activity": "skipped", "reason": "no_summaries"}
+
+    ok = 0
+    for s in summaries:
+        uid = s.get("user_id")
+        if not uid or not isinstance(uid, str):
+            continue
+        nrows = int(s.get("preview_row_count") or 0)
+        thin = int(s.get("thin_margin_count") or 0)
+        th = s.get("threshold_pct")
+        msg = (
+            f"MarginGuard: resumo do dashboard atualizado "
+            f"({nrows} campanha(s) no preview"
+            + (f", {thin} com margem abaixo de {th}%" if thin else "")
+            + ")."
+        )
+        meta = {
+            "source": "margin_guard_snapshot",
+            "preview_row_count": nrows,
+            "thin_margin_count": thin,
+            "threshold_pct": th,
+        }
+        if log_nexus_activity(uid, msg, "info", meta):
+            ok += 1
+        else:
+            tail = uid[-4:] if len(uid) >= 4 else uid
+            logger.info(
+                "margin_guard_activity: snapshot log falhou (user …%s)",
+                tail,
+            )
+
+    return {
+        "snapshot_activity": "sent",
+        "users_logged": ok,
+        "users_total": len(summaries),
+    }
