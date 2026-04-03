@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-integration ci logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-stress test-integration ci logs health
 
 # Default target
 help:
@@ -87,6 +87,9 @@ ci: test-local
 
 test-bulk:
 	@pytest tests/test_bulk_queue_limits.py tests/test_bulk_idempotency.py -q
+
+test-stress:
+	@RUN_BULK_STRESS=1 pytest tests/test_bulk_stress_optional.py -q
 
 test-integration:
 	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; export RUN_INTEGRATION=1; pytest tests/test_integration_bulk.py -q'

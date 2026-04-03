@@ -28,7 +28,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [x] **BP-2** — Paralelismo por item: `ThreadPoolExecutor` em `bulk_campaign_service` / `bulk_publish_service`; `NEXUS_BULK_CONCURRENCY`; um `NexusOrchestrator` por thread na geração.
 - [x] **BP-3** — Adaptadores Meli / Amazon / Shopee nos fluxos de publicação (`PublishCampaignUseCase`, `nexus_runtime`).
 - [x] **BP-4** — `POST /campaign/bulk`, `/campaign/publish/bulk` + async com validação Pydantic e idempotência.
-- [ ] **BP-5** — **(parcial)** Testes mínimos de limites + integração Redis: `tests/test_bulk_queue_limits.py`, limites Celery, `tests/test_integration_bulk.py`, `make test-integration`. **Falta:** stress automatizado N=50 (staging manual).
+- [ ] **BP-5** — **(parcial)** Limites + Redis (`test_bulk_queue_limits`, integração `make test-integration`). Stress **N=50** mockado: `tests/test_bulk_stress_optional.py`, `RUN_BULK_STRESS=1` ou `make test-stress`. **Falta:** stress contra API/IA real em staging.
 
 ### C. Sincronização de estoque e preço (self-healing)
 

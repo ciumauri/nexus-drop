@@ -1,0 +1,12 @@
+---
+description: Após git commit, continuar roadmap/serviço (não parar só no commit)
+alwaysApply: true
+---
+
+# Depois de commitar, continuar o trabalho
+
+Quando integrares alterações com `git commit` no âmbito de desenvolvimento ou roadmap:
+
+1. **Seguinte passo** — Na mesma sessão, avança um incremento coerente com `docs/ROADMAP_AUTOMATION.md` (código, teste, compose, `.env.example`) *ou* corre `make ci` e corrige o que falhar, exceto se o utilizador pediu explicitamente para parar após o commit.
+2. **Commits** — Um commit por tema; se o lote for grande, podes fazer commit intermédio e **continuar** com o tema seguinte sem esperar nova mensagem.
+3. **Resposta** — Não terminar só com «commit feito» quando o contexto é continuar o produto: resume o commit **e** o que ficou feito a seguir (ou o próximo passo em curso).
