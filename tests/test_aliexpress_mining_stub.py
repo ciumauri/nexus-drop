@@ -6,3 +6,4 @@ def test_stub_returns_stub_status():
     assert out["status"] == "stub"
     assert out["pipeline"] == "AM-2"
     assert out["items_queued"] == 0
+    assert out["stub_persist"] == "off"

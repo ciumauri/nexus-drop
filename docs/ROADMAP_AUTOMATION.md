@@ -17,8 +17,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ### A. Descoberta automática (auto-mining)
 
 - [x] **AM-1** — Extensão de `products`: colunas `source`, `external_url`, `mined_at` (Alembic `005_product_mining`); modelo SQLAlchemy; `MinedProductDraft` em `Application/Schemas/mined_product.py`. **Falta:** ingest dos workers AM-2/3.
-- [ ] **AM-2** — **(parcial)** `nexus.mining_aliexpress_tick` + stub; Beat diário **ligado por defeito** (04:00 UTC; opt-out `NEXUS_MINING_ALIEXPRESS_DISABLED`); dev sobe `beat` no `docker-compose.dev.yml`, prod usa `scheduler`. **Falta:** API/scraper, persistência minerada.
-- [ ] **AM-3** — **(parcial)** `nexus.mining_shopee_tick` + stub; Beat diário **05:00 UTC** (opt-out `NEXUS_MINING_SHOPEE_DISABLED`; região `NEXUS_MINING_SHOPEE_REGION`, defeito BR). **Falta:** Open Platform / ingest e persistência.
+- [ ] **AM-2** — **(parcial)** `nexus.mining_aliexpress_tick` + stub; Beat **04:00 UTC**; **opt-in** persistência demo (`NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID`, dedup `NEXUS_MINING_STUB_DEDUP_HOURS`). **Falta:** API/scraper real, catálogo minerado.
+- [ ] **AM-3** — **(parcial)** `nexus.mining_shopee_tick` + stub; Beat **05:00 UTC**; mesmo opt-in de persistência stub que AM-2. **Falta:** Open Platform / ingest real.
 - [ ] **AM-4** — **(parcial)** Coluna `products.cognitive_selection` + `POST /product/{id}/cognitive-score`; geração de campanha grava o mesmo payload no produto (novo ou `existing_product_id`); dashboard mostra pecado / botão Classificar. **Falta:** fila assíncrona se N grande; re-score automático no ingest minerador.
 - [ ] **AM-5** — **(parcial)** `GET /product/list?mined_only=true` + `cognitive_selection` na resposta; vitrine no dashboard. **Falta:** modelo “oportunidade” dedicado / fila se for assíncrono.
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — SH-1 lê contagens reais em DB no pulso; SH-2/SH-3 stubs; AM-4 parcial; SH-4 lock.
+Última atualização: **2026-04-03** — AM-2/AM-3 persistência stub opt-in; SH-1 snapshot DB; SH-2/SH-3 stubs.

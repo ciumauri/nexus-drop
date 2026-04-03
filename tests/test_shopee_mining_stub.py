@@ -7,6 +7,7 @@ def test_stub_returns_stub_status():
     assert out["pipeline"] == "AM-3"
     assert out["items_queued"] == 0
     assert out["target_region"] == "BR"
+    assert out["stub_persist"] == "off"
 
 
 def test_stub_region_from_env(monkeypatch):
