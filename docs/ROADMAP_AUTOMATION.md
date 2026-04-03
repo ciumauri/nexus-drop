@@ -32,7 +32,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### C. Sincronização de estoque e preço (self-healing)
 
-- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + snapshot DB + **`margin_watchlist_preview`** (custo vs `prices.USD`, margem implícita vs limiar SH-3). **Falta:** preço real marketplace, APIs, ações corretivas.
+- [ ] **SH-1** — **(parcial)** `run_margin_guard_tick()` + snapshot DB + **`margin_watchlist_preview`** + Redis por user (`sh_user_margin_snapshot`) + **`GET /tenant/margin-guard/last`**. **Falta:** preço real marketplace, ações corretivas.
 - [ ] **SH-2** — **(parcial)** Stub consulta **`sh_quote_cache`** antes de devolver preço; ainda sem HTTP/scraper por URL real. **Falta:** fetch, SKU, CAPTCHA/rate limits.
 - [ ] **SH-3** — **(parcial)** `margin_policy` com `violations_found` = candidatos com margem implícita abaixo de `NEXUS_MARGIN_ALERT_PCT` (amostra SH-1). **Falta:** preço de venda real, recalcular, push Meli/Amazon/Shopee.
 - [ ] **SH-4** — **(parcial)** Redis: lock tick + **`sh_quote_cache`** (`quote_cache_*_for_product_url`, TTL `NEXUS_SH_QUOTE_CACHE_TTL_SEC`). **Falta:** locks finos por SKU / invalidação.
@@ -43,7 +43,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
 - [x] **UI-1** — Integrações + publicação com overlay Supabase→env para **Meli**, **Amazon SP-API** e **Shopee** (`build_amazon_adapter_for_user`, `resolve_shopee_for_publish`); Shopee exige `access_token` em integrations ou `SHOPEE_ACCESS_TOKEN`. **Falta:** polish wizard multi-passo.
-- [ ] **UI-2** — **(parcial)** Cartão “Oportunidades mineradas” com pecado (`cognitive_selection`) e **Classificar** (AM-4). **Falta:** vitrine rica (ações em lote, stress scores) quando ingest AM-2/3 estiver ativo.
+- [ ] **UI-2** — **(parcial)** Cartão **MarginGuard (último pulso)** + oportunidades mineradas / Classificar (AM-4). **Falta:** vitrine rica (ações em lote, stress scores) quando ingest AM-2/3 estiver ativo.
 - [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
 - [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — SH-4 `sh_quote_cache` + stub SH-2 lê cache; AL-4 MarginGuard; AM-2/AM-3 stub persist; SH-1/SH-3 preview.
+Última atualização: **2026-04-03** — Redis snapshot MarginGuard por user + API + cartão dashboard; SH-4 quote cache; AL-4; AM-2/AM-3 stub persist.

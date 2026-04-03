@@ -12,6 +12,9 @@ from src.Application.Services.shopee_mining_stub import run_shopee_mining_scan_s
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
 from src.Infrastructure.celery_app import app as celery_app
+from src.Infrastructure.sh_user_margin_snapshot import (
+    store_user_margin_snapshots_from_tick,
+)
 from src.nexus_runtime import get_orchestrator, get_publish_usecase
 
 _log = logging.getLogger(__name__)
@@ -108,6 +111,7 @@ def beat_tick() -> Dict[str, Any]:
     """Pulso agendado (Celery Beat); inclui stub SH-1 (MarginGuard) + lock Redis SH-4."""
     _log.info("nexus.beat_tick")
     margin = run_margin_guard_tick()
+    store_user_margin_snapshots_from_tick(margin)
     return {"ok": True, "task": "nexus.beat_tick", "margin_guard": margin}
 
 

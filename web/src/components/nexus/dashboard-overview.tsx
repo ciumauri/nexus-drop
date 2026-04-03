@@ -75,6 +75,14 @@ type MinedProductRow = {
   cognitive_selection?: ProductCognitiveSelection;
 };
 
+type MarginGuardLast = {
+  updated_at: string;
+  threshold_pct: number | null;
+  thin_margin_count: number;
+  preview_rows: Record<string, unknown>[];
+  margin_policy_violations: number | null;
+};
+
 function formatDayLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
@@ -90,6 +98,8 @@ export function DashboardOverview() {
   const [minedProducts, setMinedProducts] = useState<MinedProductRow[] | null>(null);
   const [minedError, setMinedError] = useState<string | null>(null);
   const [cognitiveBusyId, setCognitiveBusyId] = useState<number | null>(null);
+  const [marginGuard, setMarginGuard] = useState<MarginGuardLast | null>(null);
+  const [marginGuardReady, setMarginGuardReady] = useState(false);
   const { logs, error } = useNexusRealtime(userId);
   const showStatsSkeleton = Boolean(userId && summary === null && !statsError);
   const showChartSkeleton = Boolean(userId && dailyMetrics === null && !statsError);
@@ -212,6 +222,48 @@ export function DashboardOverview() {
     };
   }, [userId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) {
+      queueMicrotask(() => {
+        setMarginGuard(null);
+        setMarginGuardReady(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    void (async () => {
+      setMarginGuardReady(false);
+      try {
+        const auth = await getNexusAuthHeaders();
+        const q = `user_id=${encodeURIComponent(userId)}`;
+        const res = await fetch(`/api/nexus/tenant/margin-guard/last?${q}`, { headers: { ...auth } });
+        if (res.status === 404) {
+          if (!cancelled) {
+            setMarginGuard(null);
+            setMarginGuardReady(true);
+          }
+          return;
+        }
+        if (!res.ok) throw new Error(await res.text());
+        const j = (await res.json()) as MarginGuardLast;
+        if (!cancelled) {
+          setMarginGuard(j);
+          setMarginGuardReady(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setMarginGuard(null);
+          setMarginGuardReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   async function classifyMinedProduct(productId: number) {
     if (!userId) return;
     setCognitiveBusyId(productId);
@@ -293,6 +345,43 @@ export function DashboardOverview() {
 
       {statsError ? (
         <p className="text-sm text-destructive whitespace-pre-wrap">{statsError}</p>
+      ) : null}
+
+      {marginGuardReady && marginGuard ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>MarginGuard (último pulso)</CardTitle>
+            <CardDescription>
+              Amostra de margem implícita (custo vs <code className="text-xs">prices.USD</code>) · SH-1/SH-3 ·
+              atualizado{" "}
+              {marginGuard.updated_at
+                ? new Date(marginGuard.updated_at).toLocaleString("pt-BR", {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })
+                : "—"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>
+              Abaixo do limiar {marginGuard.threshold_pct ?? "—"}%:{" "}
+              <Badge variant={marginGuard.thin_margin_count > 0 ? "destructive" : "secondary"}>
+                {marginGuard.thin_margin_count}
+              </Badge>
+              {marginGuard.margin_policy_violations != null ? (
+                <span className="text-muted-foreground">
+                  {" "}
+                  (violations SH-3: {marginGuard.margin_policy_violations})
+                </span>
+              ) : null}
+            </p>
+            {marginGuard.preview_rows.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {marginGuard.preview_rows.length} campanha(s) na pré-visualização deste utilizador.
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
 
       <Card>

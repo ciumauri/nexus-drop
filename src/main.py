@@ -169,6 +169,16 @@ class TenantDailyMetricsResponse(BaseModel):
     series: List[DailyMetricPoint]
 
 
+class TenantMarginGuardLastResponse(BaseModel):
+    """Último pulso horário com preview de margem (Redis; gravado pelo worker no `beat_tick`)."""
+
+    updated_at: str
+    threshold_pct: Optional[float] = None
+    thin_margin_count: int = 0
+    preview_rows: List[Dict[str, Any]] = Field(default_factory=list)
+    margin_policy_violations: Optional[int] = None
+
+
 class IntegrationMaskedItem(BaseModel):
     platform: str
     is_active: bool
@@ -360,6 +370,30 @@ def tenant_summary(
         )
     finally:
         db.close()
+
+
+@app.get("/tenant/margin-guard/last", response_model=TenantMarginGuardLastResponse)
+def tenant_margin_guard_last(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Snapshot por tenant do último `nexus.beat_tick` com preview de margem (requer Redis + worker)."""
+    from src.Infrastructure.sh_user_margin_snapshot import get_user_margin_snapshot
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    data = get_user_margin_snapshot(uid)
+    if not data:
+        raise HTTPException(
+            status_code=404,
+            detail="Sem snapshot MarginGuard em Redis. Confirma worker, beat e REDIS_URL na API.",
+        )
+    return TenantMarginGuardLastResponse(
+        updated_at=str(data.get("updated_at") or ""),
+        threshold_pct=data.get("threshold_pct"),
+        thin_margin_count=int(data.get("thin_margin_count") or 0),
+        preview_rows=list(data.get("preview_rows") or []),
+        margin_policy_violations=data.get("margin_policy_violations"),
+    )
 
 
 @app.get("/tenant/metrics/daily", response_model=TenantDailyMetricsResponse)
