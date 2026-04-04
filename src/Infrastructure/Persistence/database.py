@@ -36,5 +36,5 @@ def get_db():
 
 def init_db():
     """Initialize database tables"""
-    from .models import Product, Campaign, Publication, ExchangeRate, ApiKey
+    from .models import Product, Campaign, Publication, Opportunity, ExchangeRate, ApiKey
     Base.metadata.create_all(bind=engine)

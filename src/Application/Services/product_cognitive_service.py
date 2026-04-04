@@ -40,6 +40,15 @@ def score_product_cognitive(
         )
         payload = cognitive_selection_record(selection, used_llm, selector.model_name)
         pr.update(product_id, {"cognitive_selection": payload})
+        owner = user_id or prod.user_id
+        if owner:
+            from src.Infrastructure.Persistence.models import Opportunity
+
+            db.query(Opportunity).filter(
+                Opportunity.product_id == product_id,
+                Opportunity.user_id == owner,
+            ).update({"cognitive_selection": payload}, synchronize_session=False)
+            db.commit()
         return {"cognitive_selection": payload, "cached": False}
     finally:
         db.close()

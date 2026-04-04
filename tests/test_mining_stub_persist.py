@@ -28,6 +28,9 @@ def test_persist_inserts_when_no_recent_row(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("NEXUS_MINING_STUB_USER_ID", "user-test-uuid")
 
     class FakeSession:
+        def __init__(self):
+            self._stack = []
+
         def query(self, model):
             return self
 
@@ -38,10 +41,15 @@ def test_persist_inserts_when_no_recent_row(monkeypatch: pytest.MonkeyPatch):
             return None
 
         def add(self, obj):
-            self._obj = obj
+            self._stack.append(obj)
+
+        def flush(self):
+            for i, o in enumerate(self._stack):
+                if getattr(o, "id", None) is None:
+                    o.id = 501 + i
 
         def commit(self):
-            self._obj.id = 501
+            pass
 
         def refresh(self, obj):
             pass
@@ -63,6 +71,7 @@ def test_persist_inserts_when_no_recent_row(monkeypatch: pytest.MonkeyPatch):
         )
     assert out["stub_persist"] == "inserted"
     assert out["stub_product_id"] == 501
+    assert out["stub_opportunity_id"] == 502
 
 
 def test_persist_dedup_when_recent_exists(monkeypatch: pytest.MonkeyPatch):

@@ -53,7 +53,7 @@ def try_persist_stub_mined_product(
         return {"stub_persist": "skipped", "stub_persist_reason": "missing_user_id"}
 
     from src.Infrastructure.Persistence.database import SessionLocal
-    from src.Infrastructure.Persistence.models import Product
+    from src.Infrastructure.Persistence.models import Opportunity, Product
     from sqlalchemy import and_
 
     db = None
@@ -79,6 +79,7 @@ def try_persist_stub_mined_product(
                 "stub_persist_hours": hours,
             }
 
+        mined = datetime.now(timezone.utc)
         row = Product(
             user_id=user_id,
             name=name[:255],
@@ -88,20 +89,36 @@ def try_persist_stub_mined_product(
             status="active",
             source=source[:64],
             external_url=external_url,
-            mined_at=datetime.now(timezone.utc),
+            mined_at=mined,
         )
         db.add(row)
+        db.flush()
+        opp = Opportunity(
+            user_id=user_id,
+            product_id=row.id,
+            source=source[:64],
+            external_url=external_url,
+            name=name[:255],
+            cost_usd=float(cost_usd),
+            status="open",
+            mined_at=mined,
+        )
+        db.add(opp)
+        db.flush()
         db.commit()
         db.refresh(row)
+        db.refresh(opp)
         logger.info(
-            "mining_stub_persist: criado product_id=%s source=%s user=%s…",
+            "mining_stub_persist: criado product_id=%s opportunity_id=%s source=%s user=%s…",
             row.id,
+            opp.id,
             source,
             user_id[:8],
         )
         return {
             "stub_persist": "inserted",
             "stub_product_id": row.id,
+            "stub_opportunity_id": opp.id,
         }
     except Exception as e:
         logger.warning("mining_stub_persist: falha ao gravar: %s", e)

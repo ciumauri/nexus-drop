@@ -65,6 +65,8 @@ type ProductCognitiveSelection = {
 } | null;
 
 type MinedProductRow = {
+  /** AM-5: fila dedicada; classificar exige product_id > 0 */
+  opportunity_id?: number;
   product_id: number;
   name: string;
   cost_usd: number;
@@ -73,6 +75,7 @@ type MinedProductRow = {
   mined_at?: string | null;
   aliexpress_url?: string | null;
   cognitive_selection?: ProductCognitiveSelection;
+  opportunity_status?: string | null;
 };
 
 type MarginGuardLast = {
@@ -226,8 +229,37 @@ export function DashboardOverview() {
     void (async () => {
       try {
         const auth = await getNexusAuthHeaders();
-        const q = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=8`;
-        const res = await fetch(`/api/nexus/product/list?${q}`, { headers: { ...auth } });
+        const q = `user_id=${encodeURIComponent(userId)}&limit=8`;
+        const resOpp = await fetch(`/api/nexus/tenant/opportunities?${q}`, {
+          headers: { ...auth },
+        });
+        if (resOpp.ok) {
+          const j = (await resOpp.json()) as { rows?: unknown[] };
+          const oppRows = Array.isArray(j.rows) ? j.rows : [];
+          if (oppRows.length > 0) {
+            const mapped: MinedProductRow[] = oppRows.map((raw) => {
+              const r = raw as Record<string, unknown>;
+              return {
+                opportunity_id: typeof r.opportunity_id === "number" ? r.opportunity_id : undefined,
+                product_id: typeof r.product_id === "number" ? r.product_id : 0,
+                name: String(r.name ?? ""),
+                cost_usd: typeof r.cost_usd === "number" ? r.cost_usd : 0,
+                source: (r.source as string) ?? null,
+                external_url: (r.external_url as string) ?? null,
+                mined_at: (r.mined_at as string) ?? null,
+                aliexpress_url: (r.aliexpress_url as string) ?? null,
+                cognitive_selection: (r.cognitive_selection as ProductCognitiveSelection) ?? null,
+                opportunity_status: (r.status as string) ?? null,
+              };
+            });
+            if (cancelled) return;
+            setMinedError(null);
+            setMinedProducts(mapped);
+            return;
+          }
+        }
+        const q2 = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=8`;
+        const res = await fetch(`/api/nexus/product/list?${q2}`, { headers: { ...auth } });
         if (!res.ok) throw new Error(await res.text());
         const raw = (await res.json()) as MinedProductRow[];
         if (cancelled) return;
@@ -524,8 +556,9 @@ export function DashboardOverview() {
         <CardHeader>
           <CardTitle>Oportunidades mineradas</CardTitle>
           <CardDescription>
-            Produtos com <code className="text-xs">source</code> (pipeline AM-*). Classificação cognitiva (pecado
-            capital) em <code className="text-xs">cognitive_selection</code> — AM-4.
+            Tabela <code className="text-xs">opportunities</code> (AM-5) quando existir; senão produtos com{" "}
+            <code className="text-xs">source</code>. Classificação em <code className="text-xs">cognitive_selection</code>{" "}
+            — AM-4.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -546,13 +579,14 @@ export function DashboardOverview() {
             <ul className="space-y-2">
               {minedProducts.map((p) => (
                 <li
-                  key={p.product_id}
+                  key={p.opportunity_id ?? p.product_id}
                   className="flex flex-col gap-0.5 rounded-lg border border-border/60 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {p.source ?? "—"}
+                      {p.opportunity_status ? ` · ${p.opportunity_status}` : ""}
                       {p.mined_at
                         ? ` • ${new Date(p.mined_at).toLocaleString("pt-BR", {
                             dateStyle: "short",
@@ -569,9 +603,10 @@ export function DashboardOverview() {
                     ) : (
                       <button
                         type="button"
-                        disabled={cognitiveBusyId === p.product_id}
+                        disabled={cognitiveBusyId === p.product_id || p.product_id <= 0}
                         onClick={() => void classifyMinedProduct(p.product_id)}
                         className="text-xs rounded-md border border-border bg-background px-2 py-1 hover:bg-muted disabled:opacity-50"
+                        title={p.product_id <= 0 ? "Sem produto ligado" : undefined}
                       >
                         {cognitiveBusyId === p.product_id ? "…" : "Classificar"}
                       </button>

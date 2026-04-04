@@ -207,6 +207,30 @@ class TenantPublicationsRecentResponse(BaseModel):
     rows: List[TenantPublicationRecentRow]
 
 
+class TenantOpportunityRow(BaseModel):
+    opportunity_id: int
+    product_id: Optional[int] = None
+    name: str
+    cost_usd: float
+    source: str
+    external_url: Optional[str] = None
+    aliexpress_url: Optional[str] = None
+    mined_at: Optional[str] = None
+    status: str
+    cognitive_selection: Optional[Dict[str, Any]] = None
+
+
+class TenantOpportunitiesResponse(BaseModel):
+    rows: List[TenantOpportunityRow]
+
+
+class OpportunityStatusBody(BaseModel):
+    status: str = Field(..., min_length=2, max_length=24)
+
+
+_OPP_STATUS = frozenset({"open", "accepted", "dismissed", "converted"})
+
+
 class IntegrationMaskedItem(BaseModel):
     platform: str
     is_active: bool
@@ -477,6 +501,107 @@ def tenant_publications_recent(
                 )
             )
         return TenantPublicationsRecentResponse(threshold_pct=threshold, rows=out_rows)
+    finally:
+        db.close()
+
+
+@app.get("/tenant/opportunities", response_model=TenantOpportunitiesResponse)
+def tenant_opportunities_list(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+    limit: int = 50,
+    include_dismissed: bool = False,
+):
+    """AM-5: fila `opportunities` do tenant (requer migração 008)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.models import Opportunity, Product
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    lim = min(max(int(limit), 1), 100)
+    db = SessionLocal()
+    rows_out: List[TenantOpportunityRow] = []
+    try:
+        q = db.query(Opportunity).filter(Opportunity.user_id == uid)
+        if not include_dismissed:
+            q = q.filter(Opportunity.status != "dismissed")
+        q = q.order_by(Opportunity.created_at.desc()).limit(lim)
+        prod_cache: Dict[int, Optional[str]] = {}
+        for o in q.all():
+            ali: Optional[str] = None
+            if o.product_id:
+                if o.product_id not in prod_cache:
+                    pr = db.query(Product).filter(Product.id == o.product_id).first()
+                    prod_cache[o.product_id] = pr.aliexpress_url if pr else None
+                ali = prod_cache[o.product_id]
+            rows_out.append(
+                TenantOpportunityRow(
+                    opportunity_id=o.id,
+                    product_id=o.product_id,
+                    name=o.name,
+                    cost_usd=float(o.cost_usd or 0),
+                    source=o.source,
+                    external_url=o.external_url,
+                    aliexpress_url=ali,
+                    mined_at=(o.mined_at.isoformat() if o.mined_at else None),
+                    status=(o.status or "open"),
+                    cognitive_selection=o.cognitive_selection
+                    if isinstance(o.cognitive_selection, dict)
+                    else None,
+                )
+            )
+        return TenantOpportunitiesResponse(rows=rows_out)
+    finally:
+        db.close()
+
+
+@app.patch("/tenant/opportunities/{opportunity_id}/status", response_model=TenantOpportunityRow)
+def tenant_opportunity_set_status(
+    opportunity_id: int,
+    body: OpportunityStatusBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Atualiza estado da oportunidade (aceitar / dispensar / convertido)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.models import Opportunity, Product
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    st = body.status.strip().lower()
+    if st not in _OPP_STATUS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"status inválido. Usar: {', '.join(sorted(_OPP_STATUS))}",
+        )
+    db = SessionLocal()
+    try:
+        o = (
+            db.query(Opportunity)
+            .filter(Opportunity.id == opportunity_id, Opportunity.user_id == uid)
+            .first()
+        )
+        if o is None:
+            raise HTTPException(status_code=404, detail="Oportunidade não encontrada.")
+        o.status = st
+        db.commit()
+        db.refresh(o)
+        ali: Optional[str] = None
+        if o.product_id:
+            pr = db.query(Product).filter(Product.id == o.product_id).first()
+            ali = pr.aliexpress_url if pr else None
+        return TenantOpportunityRow(
+            opportunity_id=o.id,
+            product_id=o.product_id,
+            name=o.name,
+            cost_usd=float(o.cost_usd or 0),
+            source=o.source,
+            external_url=o.external_url,
+            aliexpress_url=ali,
+            mined_at=(o.mined_at.isoformat() if o.mined_at else None),
+            status=o.status,
+            cognitive_selection=o.cognitive_selection
+            if isinstance(o.cognitive_selection, dict)
+            else None,
+        )
     finally:
         db.close()
 

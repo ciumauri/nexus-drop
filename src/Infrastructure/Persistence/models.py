@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, JSON
+from sqlalchemy import Column, Integer, String, Float, DateTime, Text, Boolean, JSON, ForeignKey
 from sqlalchemy.sql import func
 
 from .database import Base
@@ -80,6 +80,26 @@ class Publication(Base):
     published_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class Opportunity(Base):
+    """AM-5 — fila de oportunidades (mining → aceitar / gerar campanha)."""
+
+    __tablename__ = "opportunities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True)
+    source = Column(String(64), nullable=False)
+    external_url = Column(Text, nullable=True)
+    name = Column(String(255), nullable=False)
+    cost_usd = Column(Float, nullable=False)
+    status = Column(String(20), nullable=False, default="open")
+    cognitive_selection = Column(JSON, nullable=True)
+    mined_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
 
 class ExchangeRate(Base):
     __tablename__ = "exchange_rates"
