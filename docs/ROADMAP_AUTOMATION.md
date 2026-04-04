@@ -61,9 +61,9 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### Base de dados (Supabase) — execução na tua instância
 
-- [ ] **AL-1** — Criar/aplicar DDL [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql).
-- [ ] **AL-2** — RLS + policies finais para `activity_logs` / integrações.
-- [ ] **AL-3** — Realtime activo para `activity_logs` no Supabase.
+- [ ] **AL-1** — Aplicar no projecto [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql) (DDL versionado no repo).
+- [ ] **AL-2** — Rever RLS em produção: `activity_logs` (select own; insert via service role ou policy opcional no SQL) + [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) (profiles / integrations).
+- [ ] **AL-3** — Confirmar Realtime a funcionar após o script (`pg_publication_tables` / mesmo ficheiro inclui bloco idempotente).
 
 ### Backend
 

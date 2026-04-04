@@ -9,6 +9,8 @@
 --
 -- NÃO recrie aqui uma tabela "campaigns": o modelo oficial é o do Alembic (integer id,
 -- product_id, copies JSON, …). Uma segunda definição quebraria o banco.
+--
+-- SEC-2: rever policies em produção e credenciais em `integrations.settings` (ideal: Vault).
 
 create extension if not exists "uuid-ossp";
 
@@ -46,6 +48,9 @@ create policy "profiles_insert_own" on public.profiles
 
 create policy "integrations_all_own" on public.integrations
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- SEC-2: listagens por tenant (o par único user_id+platform já indexa; este acelera só por user_id)
+create index if not exists integrations_user_id_idx on public.integrations (user_id);
 
 create or replace function public.handle_new_user()
 returns trigger

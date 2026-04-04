@@ -29,5 +29,19 @@ create policy "activity_logs_select_own"
 
 comment on table public.activity_logs is 'Eventos de automação Nexus (bulk publish, margin guard, IA) para feed Realtime.';
 
--- Realtime (Dashboard): Supabase Studio → Database → Publications → replica public.activity_logs
--- ou SQL: alter publication supabase_realtime add table public.activity_logs;
+-- AL-3: Realtime — incluir a tabela na publication supabase_realtime (idempotente no PG 15+)
+do $al3$
+begin
+  if not exists (
+    select 1
+    from pg_catalog.pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'activity_logs'
+  ) then
+    alter publication supabase_realtime add table public.activity_logs;
+  end if;
+end
+$al3$;
+
+-- Alternativa (Studio): Database → Publications → supabase_realtime → add table activity_logs
