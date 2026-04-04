@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
@@ -10,6 +11,9 @@ from typing import Any, Callable, Dict, List, Optional
 from src.Application.UseCases.publish_campaign_usecase import (
     CampaignData,
     PublishCampaignUseCase,
+)
+from src.Application.Services.listing_price_snapshot import (
+    normalize_listing_prices_for_db,
 )
 from src.Application.Services.nexus_orchestrator import NexusOrchestrator
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
@@ -117,6 +121,8 @@ def _persist_publications(
     user_id: str,
     campaign_id: int,
     publish_results: List[Any],
+    *,
+    listing_prices: Optional[Dict[str, Any]] = None,
 ) -> None:
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import PublicationRepository
@@ -134,6 +140,8 @@ def _persist_publications(
                     "url": r.url,
                     "success": r.success,
                     "error_message": r.error,
+                    "listing_prices": listing_prices,
+                    "published_at": datetime.now(timezone.utc) if r.success else None,
                 }
             )
     finally:
@@ -169,7 +177,12 @@ def _process_bulk_product_item(
             pub_results = publish_usecase.execute(pdata, user_id=user_id)
             row.published = sum(1 for r in pub_results if r.success)
             try:
-                _persist_publications(user_id, cid, pub_results)
+                _persist_publications(
+                    user_id,
+                    cid,
+                    pub_results,
+                    listing_prices=normalize_listing_prices_for_db(pdata.prices),
+                )
             except Exception:
                 pass
             if any(not r.success for r in pub_results):

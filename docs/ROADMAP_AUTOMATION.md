@@ -34,7 +34,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - [x] **SH-1** — MarginGuard no worker: `run_margin_guard_tick`, lock Redis do pulso, snapshot DB, **`margin_watchlist_preview`**, **`sh_user_margin_snapshot`** + `GET /tenant/margin-guard/last`, cartão no dashboard, `log_nexus_activity` opt-in (margem fina + snapshot Redis); ramo **`published_heal`** opt-in (campanhas **`published`**, `aliexpress_supply_client` → cache SH-4, atualização `products.cost_usd` / `prices`, republicação via **`run_publish_bulk_for_user`** com `NEXUS_MARGIN_GUARD_AUTO_REPRICE`). *Extensão:* preço de venda **live** nos marketplaces (hoje usa `products.prices`); ingest automático no cache; fila/aprovações antes de republish.
 - [ ] **SH-2** — **(parcial)** Leitura por URL (`aliexpress_supply_client`, stub no tick) + **`nexus.sh_quote_refresh_tick`** (Beat a cada 2h se `NEXUS_SH_QUOTE_REFRESH_ENABLED=1`) + `sh_quote_http_fetch` / `sh_quote_refresh` (HTTP **opt-in** `NEXUS_SH_QUOTE_HTTP_ENABLED`, allowlist de hosts, regex no HTML). **Falta:** taxa de sucesso em páginas JS-heavy; API oficial AliExpress / SKU; anti-bot robusto.
-- [ ] **SH-3** — **(parcial)** `margin_policy` stub (limiar + contagem no preview) + reprecificação no **`published_heal`**. **Falta:** ler preço real do anúncio por marketplace (API Meli/Shopee/Amazon), update incremental por `listing_id`, política por tenant sem só env global.
+- [ ] **SH-3** — **(parcial)** `margin_policy` stub + reprecificação **`published_heal`** + coluna **`publications.listing_prices`** (snapshot JSON no publish) + **`GET /tenant/publications/recent`** (margem implícita USD vs custo, limiar `NEXUS_MARGIN_ALERT_PCT`). **Falta:** preço **live** via API Meli/Shopee/Amazon; update incremental por listing; política por tenant.
 - [x] **SH-4** — Redis: **`try_acquire_sh_margin_tick_lock`** + **`sh_quote_cache`** (`quote_cache_*_for_product_url`, TTL `NEXUS_SH_QUOTE_CACHE_TTL_SEC`). *Extensão:* locks mais finos por SKU / política de invalidação.
 - [x] **SH-5** — Celery Beat: horário **`nexus.beat_tick`** (MarginGuard SH-1 + lock SH-4); mining diário AM-2/AM-3; opcional **`nexus.sh_quote_refresh_tick`** (SH-2). Desligar com `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED=1`. *Extensão:* mais tarefas agendadas no mesmo calendário.
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — Inventário: filtro minerados + badges AM-5; SH-2 Beat + HTTP opt-in (commit anterior). SH-1/4/5 no código; SH-2/3/AM-5 parciais.
+Última atualização: **2026-04-03** — SH-3: `listing_prices` em `publications` + `GET /tenant/publications/recent`; Alembic 007. SH-2/3 ainda parciais (preço live marketplace).

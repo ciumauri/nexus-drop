@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
 from pydantic import BaseModel, Field, model_validator
 from typing import Annotated, Dict, Any, List, Optional
+from datetime import datetime, timezone
 import os
 from dotenv import load_dotenv
 from sqlalchemy import Date, cast, func as sa_func
@@ -34,6 +35,11 @@ from src.Infrastructure.bulk_idempotency import (
     store_bulk_task_mapping,
 )
 from src.Infrastructure.task_owner_store import task_owner_get, task_owner_set
+from src.Application.Services.listing_price_snapshot import (
+    normalize_listing_prices_for_db,
+)
+from src.Application.Services.margin_guard_snapshot import implied_margin_pct
+from src.Application.Services.margin_policy_stub import margin_alert_threshold_pct
 from src.Application.Services.product_cognitive_service import score_product_cognitive
 from src.nexus_runtime import (
     get_amazon_adapter,
@@ -177,6 +183,28 @@ class TenantMarginGuardLastResponse(BaseModel):
     thin_margin_count: int = 0
     preview_rows: List[Dict[str, Any]] = Field(default_factory=list)
     margin_policy_violations: Optional[int] = None
+
+
+class TenantPublicationRecentRow(BaseModel):
+    """Publicação + custo produto + margem implícita USD (snapshot gravado no publish — SH-3)."""
+
+    publication_id: int
+    campaign_id: int
+    product_id: int
+    marketplace: str
+    marketplace_listing_id: Optional[str] = None
+    url: Optional[str] = None
+    success: bool
+    created_at: Optional[str] = None
+    cost_usd: float
+    listing_prices: Optional[Dict[str, float]] = None
+    implied_margin_pct_usd: Optional[float] = None
+    below_margin_threshold: Optional[bool] = None
+
+
+class TenantPublicationsRecentResponse(BaseModel):
+    threshold_pct: float
+    rows: List[TenantPublicationRecentRow]
 
 
 class IntegrationMaskedItem(BaseModel):
@@ -394,6 +422,63 @@ def tenant_margin_guard_last(
         preview_rows=list(data.get("preview_rows") or []),
         margin_policy_violations=data.get("margin_policy_violations"),
     )
+
+
+@app.get("/tenant/publications/recent", response_model=TenantPublicationsRecentResponse)
+def tenant_publications_recent(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+    limit: int = 25,
+):
+    """Últimas publicações do tenant com snapshot de preços listados e margem implícita (USD vs custo)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.models import Campaign, Product, Publication
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    lim = min(max(int(limit), 1), 100)
+    threshold = margin_alert_threshold_pct()
+    db = SessionLocal()
+    out_rows: List[TenantPublicationRecentRow] = []
+    try:
+        q = (
+            db.query(Publication, Campaign, Product)
+            .join(Campaign, Campaign.id == Publication.campaign_id)
+            .join(Product, Product.id == Campaign.product_id)
+            .filter(Publication.user_id == uid)
+            .order_by(Publication.created_at.desc())
+            .limit(lim)
+        )
+        for pub, _camp, prod in q.all():
+            lp = pub.listing_prices if isinstance(pub.listing_prices, dict) else None
+            list_usd: Optional[float] = None
+            if lp:
+                raw = lp.get("USD")
+                try:
+                    list_usd = float(raw) if raw is not None else None
+                except (TypeError, ValueError):
+                    list_usd = None
+            cost = float(prod.cost_usd or 0)
+            imp = implied_margin_pct(cost, list_usd) if list_usd is not None else None
+            below = imp < threshold if imp is not None else None
+            out_rows.append(
+                TenantPublicationRecentRow(
+                    publication_id=pub.id,
+                    campaign_id=pub.campaign_id,
+                    product_id=prod.id,
+                    marketplace=pub.marketplace,
+                    marketplace_listing_id=(pub.product_id or None),
+                    url=pub.url,
+                    success=bool(pub.success),
+                    created_at=(pub.created_at.isoformat() if pub.created_at else None),
+                    cost_usd=cost,
+                    listing_prices=lp,
+                    implied_margin_pct_usd=imp,
+                    below_margin_threshold=below,
+                )
+            )
+        return TenantPublicationsRecentResponse(threshold_pct=threshold, rows=out_rows)
+    finally:
+        db.close()
 
 
 @app.get("/tenant/metrics/daily", response_model=TenantDailyMetricsResponse)
@@ -832,6 +917,7 @@ def publish_campaign(
                     db = SessionLocal()
                     try:
                         pr = PublicationRepository(db)
+                        snap = normalize_listing_prices_for_db(request.campaign_data.prices)
                         for r in results:
                             pr.create(
                                 {
@@ -842,6 +928,10 @@ def publish_campaign(
                                     "url": r.url,
                                     "success": r.success,
                                     "error_message": r.error,
+                                    "listing_prices": snap,
+                                    "published_at": datetime.now(timezone.utc)
+                                    if r.success
+                                    else None,
                                 }
                             )
                     finally:
@@ -1038,6 +1128,9 @@ def list_publications(
                 "url": p.url,
                 "success": p.success,
                 "error_message": p.error_message,
+                "listing_prices": p.listing_prices
+                if isinstance(p.listing_prices, dict)
+                else None,
             }
             for p in rows
         ]

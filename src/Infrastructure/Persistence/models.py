@@ -67,6 +67,8 @@ class Publication(Base):
     url = Column(Text)
     success = Column(Boolean, default=False)
     error_message = Column(Text)
+    # SH-3: cópia dos preços enviados na publicação (USD/BRL/…), para margem vs custo sem API live
+    listing_prices = Column(JSON, nullable=True)
     
     # Métricas
     views = Column(Integer, default=0)

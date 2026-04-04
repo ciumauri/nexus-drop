@@ -11,6 +11,9 @@ from src.Application.Services.bulk_campaign_service import (
     campaign_orm_to_publish_data,
     _persist_publications,
 )
+from src.Application.Services.listing_price_snapshot import (
+    normalize_listing_prices_for_db,
+)
 from src.Application.UseCases.publish_campaign_usecase import PublishCampaignUseCase
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Infrastructure.Persistence.database import SessionLocal
@@ -58,7 +61,12 @@ def _publish_one_campaign(
                 "marketplaces_ok": 0,
             }
         try:
-            _persist_publications(user_id, campaign_id, pub_results)
+            _persist_publications(
+                user_id,
+                campaign_id,
+                pub_results,
+                listing_prices=normalize_listing_prices_for_db(pdata.prices),
+            )
         except Exception:
             pass
         errs = [
