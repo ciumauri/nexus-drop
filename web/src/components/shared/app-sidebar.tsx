@@ -7,6 +7,7 @@ import {
   Package,
   Megaphone,
   Settings2,
+  Star,
 } from "lucide-react";
 import {
   Sidebar,
@@ -26,6 +27,7 @@ import { UserButton } from "@/components/shared/user-button";
 const nav = [
   { href: "/dashboard", title: "Dashboard", icon: LayoutDashboard },
   { href: "/produtos", title: "Produtos", icon: Package },
+  { href: "/meus-produtos", title: "Meus produtos", icon: Star },
   { href: "/campaigns", title: "Campanhas", icon: Megaphone },
   { href: "/settings", title: "Integrações", icon: Settings2 },
 ];

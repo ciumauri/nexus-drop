@@ -28,6 +28,8 @@ class Product(Base):
     mined_at = Column(DateTime(timezone=True), nullable=True)
     # AM-4: pecado / justificativa do CognitiveArbitrageSelector (antes do dashboard / campanha)
     cognitive_selection = Column(JSON, nullable=True)
+    # Favoritos do vendedor: campanhas em lote a partir de “Meus produtos”
+    seller_shortlist_at = Column(DateTime(timezone=True), nullable=True)
 
 class Campaign(Base):
     __tablename__ = "campaigns"

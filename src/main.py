@@ -145,6 +145,13 @@ class CampaignPatchBody(BaseModel):
     )
 
 
+class ProductShortlistBody(BaseModel):
+    in_shortlist: bool = Field(
+        ...,
+        description="true = favorito (Meus produtos); false = remover do atalho.",
+    )
+
+
 class CampaignListItem(BaseModel):
     campaign_id: int
     persisted_at: Optional[str] = None
@@ -1516,19 +1523,34 @@ def list_products(
     skip: int = 0,
     limit: int = 100,
     mined_only: bool = False,
+    manual_only: bool = False,
+    shortlist_only: bool = False,
 ):
-    """Lista produtos do utilizador (mais recentes primeiro).
+    """Lista produtos do utilizador.
 
-    `mined_only=true`: só linhas com `source` preenchido (oportunidades AM-* / pipeline minerador).
+    Filtros mutuamente exclusivos (no máximo um): ``mined_only`` (catálogo da mineração),
+    ``manual_only`` (sem `source`), ``shortlist_only`` (Meus produtos / favoritos).
     """
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import ProductRepository
 
+    if sum(1 for x in (mined_only, manual_only, shortlist_only) if x) > 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Usa no máximo um filtro: mined_only, manual_only ou shortlist_only.",
+        )
     uid = resolve_user_id_optional_jwt(authorization, user_id)
     db = SessionLocal()
     try:
         pr = ProductRepository(db)
-        rows = pr.list_all(user_id=uid, skip=skip, limit=limit, mined_only=mined_only)
+        rows = pr.list_all(
+            user_id=uid,
+            skip=skip,
+            limit=limit,
+            mined_only=mined_only,
+            manual_only=manual_only,
+            shortlist_only=shortlist_only,
+        )
         return [
             {
                 "product_id": p.id,
@@ -1542,6 +1564,9 @@ def list_products(
                 "external_url": p.external_url,
                 "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
                 "cognitive_selection": p.cognitive_selection,
+                "seller_shortlist_at": (
+                    p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
+                ),
             }
             for p in rows
         ]
@@ -1580,6 +1605,47 @@ def get_product(
             "external_url": p.external_url,
             "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
             "cognitive_selection": p.cognitive_selection,
+            "seller_shortlist_at": (
+                p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
+            ),
+        }
+    finally:
+        db.close()
+
+
+@app.patch("/product/{product_id}/shortlist")
+def patch_product_shortlist(
+    product_id: int,
+    body: ProductShortlistBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Marca ou desmarca produto nos atalhos do vendedor (Meus produtos)."""
+    from datetime import datetime, timezone
+
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import ProductRepository
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        pr = ProductRepository(db)
+        p = pr.get_by_id(product_id)
+        if p is None:
+            raise HTTPException(status_code=404, detail="Produto não encontrado.")
+        if p.user_id and uid and p.user_id != uid:
+            raise HTTPException(status_code=403, detail="Produto não pertence ao utilizador.")
+        ts = datetime.now(timezone.utc) if body.in_shortlist else None
+        pr.update(product_id, {"seller_shortlist_at": ts})
+        p2 = pr.get_by_id(product_id)
+        if p2 is None:
+            raise HTTPException(status_code=404, detail="Produto não encontrado.")
+        return {
+            "product_id": p2.id,
+            "seller_shortlist_at": (
+                p2.seller_shortlist_at.isoformat() if p2.seller_shortlist_at else None
+            ),
+            "in_shortlist": p2.seller_shortlist_at is not None,
         }
     finally:
         db.close()

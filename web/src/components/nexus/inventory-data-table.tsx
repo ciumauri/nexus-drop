@@ -38,12 +38,21 @@ export type ProductRow = {
   source?: string | null;
   mined_at?: string | null;
   cognitive_selection?: { pecado_primario?: string } | null;
+  /** ISO; se definido, o produto está em “Meus produtos”. */
+  seller_shortlist_at?: string | null;
 };
 
 type Props = {
   data: ProductRow[];
   selected: Set<number>;
   onToggle: (id: number) => void;
+  /** Por defeito mostra checkboxes para lote em “Meus produtos”. */
+  selectionMode?: "multi" | "none";
+  /** Adicionar / remover dos favoritos (exploração Produtos). */
+  onToggleShortlist?: (productId: number, inShortlist: boolean) => void;
+  shortlistBusyId?: number | null;
+  /** Rótulos do botão: defeito Adicionar / Nos meus; em “Meus produtos” usa-se Retirar. */
+  shortlistLabels?: { add: string; remove: string };
 };
 
 function SortButton({
@@ -69,27 +78,40 @@ function SortButton({
   );
 }
 
-export function InventoryDataTable({ data, selected, onToggle }: Props) {
+export function InventoryDataTable({
+  data,
+  selected,
+  onToggle,
+  selectionMode = "multi",
+  onToggleShortlist,
+  shortlistBusyId = null,
+  shortlistLabels = { add: "Adicionar", remove: "Nos meus" },
+}: Props) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState("");
+  const showSelect = selectionMode !== "none";
 
   const columns = React.useMemo<ColumnDef<ProductRow>[]>(
     () => [
-      {
-        id: "select",
-        header: () => <span className="sr-only">Selecionar</span>,
-        cell: ({ row }) => (
-          <input
-            type="checkbox"
-            className="size-4 rounded border-input"
-            checked={selected.has(row.original.product_id)}
-            onChange={() => onToggle(row.original.product_id)}
-            aria-label={`Selecionar ${row.original.name}`}
-          />
-        ),
-        enableSorting: false,
-        size: 40,
-      },
+      ...(showSelect
+        ? [
+            {
+              id: "select",
+              header: () => <span className="sr-only">Selecionar</span>,
+              cell: ({ row }: { row: { original: ProductRow } }) => (
+                <input
+                  type="checkbox"
+                  className="size-4 rounded border-input"
+                  checked={selected.has(row.original.product_id)}
+                  onChange={() => onToggle(row.original.product_id)}
+                  aria-label={`Selecionar ${row.original.name}`}
+                />
+              ),
+              enableSorting: false,
+              size: 40,
+            } satisfies ColumnDef<ProductRow>,
+          ]
+        : []),
       {
         accessorKey: "product_id",
         header: "ID",
@@ -170,6 +192,33 @@ export function InventoryDataTable({ data, selected, onToggle }: Props) {
           });
         },
       },
+      ...(onToggleShortlist
+        ? [
+            {
+              id: "shortlist",
+              header: "Favorito",
+              cell: ({ row }: { row: { original: ProductRow } }) => {
+                const pinned = Boolean(row.original.seller_shortlist_at);
+                const busy = shortlistBusyId === row.original.product_id;
+                return (
+                  <Button
+                    type="button"
+                    variant={pinned ? "secondary" : "outline"}
+                    size="xs"
+                    disabled={busy}
+                    className="h-7 text-xs"
+                    onClick={() =>
+                      onToggleShortlist(row.original.product_id, !pinned)
+                    }
+                  >
+                    {busy ? "…" : pinned ? shortlistLabels.remove : shortlistLabels.add}
+                  </Button>
+                );
+              },
+              enableSorting: false,
+            } satisfies ColumnDef<ProductRow>,
+          ]
+        : []),
       {
         id: "link",
         header: () => <span className="sr-only">Link</span>,
@@ -188,7 +237,7 @@ export function InventoryDataTable({ data, selected, onToggle }: Props) {
         enableSorting: false,
       },
     ],
-    [selected, onToggle],
+    [selected, onToggle, showSelect, onToggleShortlist, shortlistBusyId, shortlistLabels],
   );
 
   const table = useReactTable({

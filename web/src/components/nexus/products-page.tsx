@@ -5,18 +5,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Progress } from "@/components/ui/progress";
-import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 import { InventoryDataTable } from "@/components/nexus/inventory-data-table";
-import {
-  newBulkIdempotencyKey,
-  postCampaignBulkWithQueue,
-} from "@/lib/nexus-bulk-async";
 
 type ProductListItem = {
   product_id: number;
@@ -30,26 +24,16 @@ type ProductListItem = {
   external_url?: string | null;
   mined_at?: string | null;
   cognitive_selection?: { pecado_primario?: string } | null;
+  seller_shortlist_at?: string | null;
 };
 
-type BulkCampaignItemResult = {
-  product_id: number;
-  campaign_id?: number | null;
-  success: boolean;
-  error?: string | null;
-  published?: number | null;
-};
-
-type BulkCampaignResponse = {
-  ok: number;
-  total: number;
-  results: BulkCampaignItemResult[];
-};
-
-type ProductsTab = "catalog" | "mined";
+/** Mineração global vs. biblioteca manual (sem `source`). */
+type ProductsTab = "mining" | "library";
 
 function tabFromSearchParams(tabParam: string | null): ProductsTab {
-  return tabParam === "mined" ? "mined" : "catalog";
+  if (tabParam === "library") return "library";
+  // ?tab=mined (legado) e omitido → mineração global
+  return "mining";
 }
 
 export function ProductsPage() {
@@ -62,29 +46,22 @@ export function ProductsPage() {
   const [data, setData] = useState<ProductListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
-  const [selected, setSelected] = useState<Set<number>>(() => new Set());
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
-  const [bulkPublish, setBulkPublish] = useState(false);
-  const [bulkTaskProgress, setBulkTaskProgress] = useState<{
-    percent: number;
-    detail: string;
-  } | null>(null);
+  const [shortlistBusyId, setShortlistBusyId] = useState<number | null>(null);
 
   useEffect(() => {
     setActiveTab(tabFromSearchParams(searchParams.get("tab")));
   }, [searchParams]);
 
-  const minedOnly = activeTab === "mined";
+  const listQuery =
+    activeTab === "mining" ? "&mined_only=true" : "&manual_only=true";
 
   const setTab = useCallback(
     (next: ProductsTab) => {
       setActiveTab(next);
-      setSelected(new Set());
-      if (next === "mined") {
-        router.replace("/produtos?tab=mined", { scroll: false });
+      if (next === "library") {
+        router.replace("/produtos?tab=library", { scroll: false });
       } else {
-        router.replace("/produtos", { scroll: false });
+        router.replace("/produtos?tab=mining", { scroll: false });
       }
     },
     [router],
@@ -105,6 +82,18 @@ export function ProductsPage() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  const refetch = useCallback(async () => {
+    if (!userId) return;
+    const auth = await getNexusAuthHeaders();
+    const r = await fetch(
+      `/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}${listQuery}`,
+      { headers: { ...auth } },
+    );
+    if (!r.ok) throw new Error(await r.text());
+    const rows = (await r.json()) as ProductListItem[];
+    setData(Array.isArray(rows) ? rows : []);
+  }, [userId, listQuery]);
+
   useEffect(() => {
     let cancelled = false;
     if (userId === undefined) {
@@ -113,241 +102,139 @@ export function ProductsPage() {
       };
     }
     if (!userId) {
-      queueMicrotask(() => {
-        setData(null);
-        setError(null);
-        setSelected(new Set());
-        setBulkMessage(null);
-      });
+      queueMicrotask(() => setData(null));
       return () => {
         cancelled = true;
       };
     }
-
     queueMicrotask(() => setError(null));
     void (async () => {
       try {
-        const auth = await getNexusAuthHeaders();
-        const mined = minedOnly ? "&mined_only=true" : "";
-        const r = await fetch(
-          `/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}${mined}`,
-          { headers: { ...auth } },
-        );
-        if (!r.ok) throw new Error(await r.text());
-        const rows = (await r.json()) as ProductListItem[];
+        await refetch();
         if (cancelled) return;
-        setData(Array.isArray(rows) ? rows : []);
       } catch (e) {
         if (cancelled) return;
         setData([]);
         setError(e instanceof Error ? e.message : "Erro ao carregar produtos.");
       }
     })();
-
     return () => {
       cancelled = true;
     };
-  }, [userId, minedOnly]);
+  }, [userId, refetch]);
 
   const rows = useMemo(() => data ?? [], [data]);
 
-  const toggleSelected = useCallback((id: number) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const selectAll = useCallback(() => {
-    setSelected(new Set(rows.map((r) => r.product_id)));
-  }, [rows]);
-
-  const clearSelection = useCallback(() => setSelected(new Set()), []);
-
-  const runBulkGenerate = useCallback(async () => {
-    if (!userId || selected.size === 0) return;
-    setBulkLoading(true);
-    setBulkMessage(null);
-    setBulkTaskProgress(null);
-    const idempotencyKey = newBulkIdempotencyKey();
-    try {
-      const auth = await getNexusAuthHeaders();
-      const json = (await postCampaignBulkWithQueue({
-        headers: auth,
-        body: {
-          product_ids: Array.from(selected),
-          target_markets: ["MELI"],
-          publish: bulkPublish,
-        },
-        userId,
-        idempotencyKey,
-        onProgress: (snap) => {
-          if (snap.progress != null) {
-            const detail =
-              snap.current != null && snap.total != null
-                ? `${snap.current}/${snap.total} produtos • ${snap.state}`
-                : snap.state;
-            setBulkTaskProgress({ percent: snap.progress, detail });
-          }
-        },
-      })) as BulkCampaignResponse;
-      const failed = (json.results ?? []).filter((r) => !r.success);
-      const lines: string[] = [
-        `${json.ok}/${json.total} campanhas geradas${bulkPublish ? " (com tentativa de publicação)" : ""}.`,
-      ];
-      if (bulkPublish && json.results?.length) {
-        const pubOk = json.results.filter((r) => r.success && (r.published ?? 0) > 0).length;
-        lines.push(`Publicações com sucesso em pelo menos um marketplace: ${pubOk}/${json.total}.`);
+  const onToggleShortlist = useCallback(
+    async (productId: number, inShortlist: boolean) => {
+      if (!userId) return;
+      setShortlistBusyId(productId);
+      setError(null);
+      try {
+        const auth = await getNexusAuthHeaders();
+        const r = await fetch(`/api/nexus/product/${productId}/shortlist?user_id=${encodeURIComponent(userId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...auth },
+          body: JSON.stringify({ in_shortlist: inShortlist }),
+        });
+        if (!r.ok) throw new Error(await r.text());
+        const j = (await r.json()) as { seller_shortlist_at?: string | null };
+        setData((prev) => {
+          if (!prev) return prev;
+          return prev.map((row) =>
+            row.product_id === productId
+              ? { ...row, seller_shortlist_at: j.seller_shortlist_at ?? null }
+              : row,
+          );
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Erro ao atualizar favoritos.");
+      } finally {
+        setShortlistBusyId(null);
       }
-      const maxErr = 12;
-      for (const r of failed.slice(0, maxErr)) {
-        lines.push(`Produto #${r.product_id}: ${r.error ?? "erro"}`);
-      }
-      if (failed.length > maxErr) {
-        lines.push(`… e mais ${failed.length - maxErr} falha(s).`);
-      }
-      setBulkMessage(lines.join("\n"));
-      if (json.ok > 0) clearSelection();
-    } catch (e) {
-      setBulkMessage(e instanceof Error ? e.message : "Erro no lote.");
-    } finally {
-      setBulkLoading(false);
-      setBulkTaskProgress(null);
-    }
-  }, [userId, selected, clearSelection, bulkPublish]);
+    },
+    [userId],
+  );
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Produtos</h1>
         <p className="text-sm text-muted-foreground">
-          Catálogo próprio: todo o inventário vs. apenas linhas com <code className="text-xs">source</code>{" "}
-          (mining AM-*). O dashboard mostra a <strong>fila de oportunidades</strong> (aceitar/dispensar); aqui
-          geres o <strong>stock lógico</strong> e geraste campanhas em lote.
+          Catálogo da <strong>mineração</strong> (pipeline AM-*) e produtos <strong>criados manualmente</strong>. Adiciona
+          ao atalho <Link href="/meus-produtos" className="font-medium text-primary underline-offset-4 hover:underline">Meus produtos</Link> para gerar campanhas em lote a partir da tua selecção.
         </p>
       </div>
 
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setTab(v === "mined" ? "mined" : "catalog")}
+        onValueChange={(v) => setTab(v === "library" ? "library" : "mining")}
         className="space-y-4"
       >
         <TabsList className="h-auto flex-wrap justify-start gap-1 bg-muted/40 p-1">
-          <TabsTrigger value="catalog" className="text-sm">
-            Catálogo completo
+          <TabsTrigger value="mining" className="text-sm">
+            Mineração (global)
           </TabsTrigger>
-          <TabsTrigger value="mined" className="text-sm">
-            Minerados
+          <TabsTrigger value="library" className="text-sm">
+            Biblioteca manual
           </TabsTrigger>
         </TabsList>
       </Tabs>
 
       <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex flex-wrap items-center gap-2">
-                {minedOnly ? "Produtos com origem mining" : "Inventário"}
-                {data && userId ? (
-                  <Badge variant="secondary" className="font-normal">
-                    {rows.length}
-                  </Badge>
-                ) : null}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {userId === undefined ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                </div>
-              ) : !userId ? (
-                <p className="text-sm text-muted-foreground">
-                  Inicia sessão para ver os teus produtos.
-                </p>
-              ) : error ? (
-                <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-              ) : !data ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                  <Skeleton className="h-14 w-full" />
-                </div>
-              ) : rows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {minedOnly
-                    ? "Nenhum produto com origem de mining (campo source). Ativa os workers AM ou grava stubs com NEXUS_MINING_STUB_PERSIST."
-                    : "Nenhum produto encontrado ainda."}
-                </p>
-              ) : (
-                <div className="grid gap-2">
-                  <div className="flex flex-col gap-3 border-b border-border/60 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button type="button" variant="secondary" size="sm" onClick={selectAll}>
-                        Selecionar todos
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={clearSelection}>
-                        Limpar
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={bulkLoading || selected.size === 0}
-                        onClick={() => void runBulkGenerate()}
-                      >
-                        {bulkLoading ? "A processar…" : `Gerar em lote (${selected.size})`}
-                      </Button>
-                      <Link
-                        href="/campaigns"
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                      >
-                        Ver campanhas
-                      </Link>
-                    </div>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-                      <Switch
-                        checked={bulkPublish}
-                        onCheckedChange={(v) => setBulkPublish(Boolean(v))}
-                        aria-label="Publicar no Meli após gerar"
-                      />
-                      <span>Publicar no Meli após gerar</span>
-                    </label>
-                  </div>
-                  {bulkLoading ? (
-                    <div className="space-y-1">
-                      {bulkTaskProgress != null ? (
-                        <Progress
-                          value={bulkTaskProgress.percent}
-                          aria-label="Progresso do lote na fila"
-                        />
-                      ) : (
-                        <Progress indeterminate aria-label="A processar lote no servidor" />
-                      )}
-                      <p className="text-xs text-muted-foreground">
-                        {bulkTaskProgress != null
-                          ? bulkTaskProgress.detail
-                          : `A processar ${selected.size} ${selected.size === 1 ? "produto" : "produtos"}… (IA e opcionalmente Meli)`}
-                      </p>
-                    </div>
-                  ) : null}
-                  {bulkMessage ? (
-                    <div className="space-y-2">
-                      <p className="text-sm text-muted-foreground whitespace-pre-wrap">{bulkMessage}</p>
-                      <p className="text-xs text-muted-foreground">
-                        O feed do dashboard regista o resumo do lote (Supabase activity_logs).
-                      </p>
-                    </div>
-                  ) : null}
-                  <InventoryDataTable
-                    data={rows}
-                    selected={selected}
-                    onToggle={toggleSelected}
-                  />
-                </div>
-              )}
-            </CardContent>
-          </Card>
+        <CardHeader>
+          <CardTitle className="text-base flex flex-wrap items-center gap-2">
+            {activeTab === "mining" ? "Ingestão automática (source)" : "Sem proveniência mining (manual)"}
+            {data && userId ? (
+              <Badge variant="secondary" className="font-normal">
+                {rows.length}
+              </Badge>
+            ) : null}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {userId === undefined ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : !userId ? (
+            <p className="text-sm text-muted-foreground">Inicia sessão para ver o catálogo.</p>
+          ) : error ? (
+            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+          ) : !data ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {activeTab === "mining"
+                ? "Nenhum produto da mineração. Ativa workers AM ou NEXUS_MINING_STUB_PERSIST."
+                : "Nenhum produto só manual (sem campo source). Cria produtos na Nova campanha ou importa mais tarde."}
+            </p>
+          ) : (
+            <div className="grid gap-3">
+              <div className="flex flex-wrap gap-2">
+                <Link href="/meus-produtos" className={buttonVariants({ variant: "default", size: "sm" })}>
+                  Ir para Meus produtos
+                </Link>
+                <Link href="/campaigns/new" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  Nova campanha
+                </Link>
+              </div>
+              <InventoryDataTable
+                data={rows}
+                selected={new Set()}
+                onToggle={() => {}}
+                selectionMode="none"
+                onToggleShortlist={onToggleShortlist}
+                shortlistBusyId={shortlistBusyId}
+              />
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

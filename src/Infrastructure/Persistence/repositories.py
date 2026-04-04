@@ -28,13 +28,21 @@ class ProductRepository:
         skip: int = 0,
         limit: int = 100,
         mined_only: bool = False,
+        manual_only: bool = False,
+        shortlist_only: bool = False,
     ) -> List[Product]:
         q = self.db.query(Product)
         if user_id:
             q = q.filter(Product.user_id == user_id)
-        if mined_only:
+        if shortlist_only:
+            q = q.filter(Product.seller_shortlist_at.isnot(None))
+            q = q.order_by(desc(Product.seller_shortlist_at))
+        elif mined_only:
             q = q.filter(Product.source.isnot(None))
             q = q.order_by(nullslast(desc(Product.mined_at)), desc(Product.created_at))
+        elif manual_only:
+            q = q.filter(Product.source.is_(None))
+            q = q.order_by(Product.created_at.desc())
         else:
             q = q.order_by(Product.created_at.desc())
         return q.offset(skip).limit(limit).all()
