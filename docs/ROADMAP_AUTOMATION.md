@@ -45,13 +45,13 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [x] **UI-1** — Integrações + overlay Supabase→env (Meli, Amazon SP-API, Shopee). **Próximo:** wizard multi-passo polido.
 - [x] **UI-2** — Dashboard: MarginGuard, publicações recentes, oportunidades (classificar, lote, gerar campanha), inventário minerados, `GET /product/{id}` + nova campanha com `existing_product_id`. **Próximo:** stress scores / vitrine rica quando ingest AM real estiver activo.
 - [x] **UI-3** — TanStack Table: filtro, ordenação, checkboxes, bulk (inventário + campanhas).
-- [x] **UI-4** — Barra % Celery em bulks e **IMG async** (página campanha): SSE via `postCampaignImagesGenerateWithQueue` / bulks (`stream_path` → `/api/nexus/tasks/.../events`), `onProgress`; barra **indeterminada** quando o worker ainda não expõe `progress` no meta Celery. Diagnóstico: `GET /tasks/{id}`. `NEXT_PUBLIC_NEXUS_TASK_SSE_MAX_SEC` alinhado ao API.
+- [x] **UI-4** — Barra % Celery em bulks e **IMG async** (página campanha): SSE via `postCampaignImagesGenerateWithQueue` / bulks (`stream_path` → `/api/nexus/tasks/.../events`), `onProgress`; IMG mostra **percentagem** durante `nexus.campaign_images` (meta PROGRESS); entretanto preparação DB / storage pós-lote pode ainda ser curta sem fraccionamento. Diagnóstico: `GET /tasks/{id}`. `NEXT_PUBLIC_NEXUS_TASK_SSE_MAX_SEC` alinhado ao API.
 
 ---
 
 ## Fase 3 — Imagens com IA
 
-- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`; 202 com `stream_path`; **UI** consome SSE no detalhe da campanha. **Próximo:** idempotência no POST IMG; opcional `update_state` no task para % fina na barra.
+- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`; 202 com `stream_path`; **UI** consome SSE no detalhe da campanha; worker reporta **PROGRESS** (`current`/`total`/`progress`) por gatilho DALL·E. **Próximo:** idempotência no POST IMG.
 - [x] **IMG-2** — `supabase_campaign_image_storage` + env `NEXUS_IMAGE_STORAGE_UPLOAD=1`; upload após DALL·E; DDL [`docs/supabase/storage_campaign_images.sql`](./supabase/storage_campaign_images.sql). **Próximo:** bucket privado + signed URLs / limpeza TTL.
 - [x] **IMG-3** — UI: gerar DALL·E + pré-visualização; **`strategy_config.cover_image_sin`** + `PATCH /campaign/by-id/{id}`; publish (bulk/ORM) ordena imagens com capa. **Próximo:** crop + mais campos de media pack.
 
@@ -89,7 +89,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 1. AL-1 → AL-3 no Supabase; validar feed **Realtime** com o que a UI já consome.
 2. **Produção / edge:** se houver Nginx (ou similar) à frente da API, confirmar streaming — ex. `proxy_buffering off` no *location* que sirva `GET /tasks/*/events` (o API já envia `X-Accel-Buffering: no`; Cloudflare em modo “proxy only” costuma respeitar, mas vale smoke test).
-3. **IMG / Celery:** opcional — `campaign_images_task` com `update_state` (meta `current`/`total`) para percentagem na barra; idempotência no generate.
+3. **IMG:** idempotência no POST generate; opcional fraccionar progresso na fase storage/merge se quiseres 100% antes do SUCCESS.
 4. BP-5 se quiseres mais hardening antes de escala; SH-2 / SH-3 e AM-2 / AM-3 / AM-5 em produção quando passes de stub.
 5. UI-2 polish; IMG-2 (signed URLs / bucket privado) se necessário.
 6. SEC-2; extensões SEC-3 (métricas / lucro) quando tiveres APIs de vendas.

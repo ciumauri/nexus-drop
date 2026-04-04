@@ -124,11 +124,22 @@ def campaign_images_task(
     sins: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """IMG-1 async: DALL·E + Storage + merge em `generated_images`."""
+
+    def report(done: int, total: int) -> None:
+        if total <= 0:
+            return
+        pct = min(99, int(100 * done / total))
+        self.update_state(
+            state="PROGRESS",
+            meta={"current": done, "total": total, "progress": pct},
+        )
+
     res = run_campaign_images_job(
         user_id=user_id,
         campaign_id=campaign_id,
         sins=sins,
         require_openai=True,
+        progress_callback=report,
     )
     if not res.get("success"):
         code = res.get("code") or "error"

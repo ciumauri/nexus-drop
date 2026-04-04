@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from src.Infrastructure.AI.openai_image_service import (
     generate_images_for_prompts,
@@ -24,6 +24,7 @@ def run_campaign_images_job(
     campaign_id: int,
     sins: Optional[List[str]] = None,
     require_openai: bool = True,
+    progress_callback: Optional[Callable[[int, int], None]] = None,
 ) -> Dict[str, Any]:
     """
     Devolve:
@@ -52,7 +53,11 @@ def run_campaign_images_job(
             return {"success": False, "code": "no_prompts", "detail": None}
 
         only = list(sins) if sins else None
-        ok, errors = generate_images_for_prompts(prompts, only_keys=only)
+        ok, errors = generate_images_for_prompts(
+            prompts,
+            only_keys=only,
+            progress_callback=progress_callback,
+        )
         if not ok:
             return {
                 "success": False,

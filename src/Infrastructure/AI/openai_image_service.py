@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,7 @@ def generate_images_for_prompts(
     only_keys: Optional[list[str]] = None,
     api_key: Optional[str] = None,
     max_keys: int = 7,
+    progress_callback: Optional[Callable[[int, int], None]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, str]]:
     """
     Gera uma imagem por chave em `prompts`.
@@ -120,11 +121,17 @@ def generate_images_for_prompts(
     ok: Dict[str, Any] = {}
     errors: Dict[str, str] = {}
 
-    for k in keys:
+    total = len(keys)
+    if progress_callback is not None and total > 0:
+        progress_callback(0, total)
+
+    for i, k in enumerate(keys, start=1):
         img, err = generate_one_image(prompt=prompts[k], api_key=api_key)
         if img:
             ok[k] = img
         else:
             errors[k] = err or "desconhecido"
+        if progress_callback is not None and total > 0:
+            progress_callback(i, total)
 
     return ok, errors
