@@ -51,7 +51,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 3 — Imagens com IA
 
-- [x] **IMG-1** — `POST /campaign/by-id/{id}/images/generate`, `openai_image_service`, coluna `campaigns.generated_images`, env `OPENAI_API_KEY` / `NEXUS_DALLE_*`. **Próximo:** fila assíncrona se N gatilhos + custo.
+- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`. **Próximo:** idempotência / barra UI no detalhe da campanha.
 - [x] **IMG-2** — `supabase_campaign_image_storage` + env `NEXUS_IMAGE_STORAGE_UPLOAD=1`; upload após DALL·E; DDL [`docs/supabase/storage_campaign_images.sql`](./supabase/storage_campaign_images.sql). **Próximo:** bucket privado + signed URLs / limpeza TTL.
 - [x] **IMG-3** — UI: gerar DALL·E + pré-visualização; **`strategy_config.cover_image_sin`** + `PATCH /campaign/by-id/{id}`; publish (bulk/ORM) ordena imagens com capa. **Próximo:** crop + mais campos de media pack.
 

@@ -26,7 +26,11 @@ from src.Application.Services.bulk_campaign_service import (
 from src.Application.UseCases.publish_campaign_usecase import CampaignData, PublishResult
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
 from src.Infrastructure.celery_app import app as celery_worker_app
-from src.Infrastructure.celery_tasks import campaign_bulk_task, publish_bulk_task
+from src.Infrastructure.celery_tasks import (
+    campaign_bulk_task,
+    campaign_images_task,
+    publish_bulk_task,
+)
 from src.Infrastructure.bulk_idempotency import (
     campaign_bulk_fingerprint,
     lookup_bulk_task_id,
@@ -48,13 +52,8 @@ from src.nexus_runtime import (
     get_publish_usecase,
     get_shopee_adapter,
 )
-from src.Infrastructure.AI.openai_image_service import (
-    generate_images_for_prompts,
-    is_openai_image_configured,
-)
-from src.Infrastructure.External.supabase_campaign_image_storage import (
-    enrich_stamped_images_with_storage,
-)
+from src.Application.Services.campaign_images_job import run_campaign_images_job
+from src.Infrastructure.AI.openai_image_service import is_openai_image_configured
 
 app = FastAPI(
     title="Nexus Drop Global API",
@@ -1094,77 +1093,68 @@ def generate_campaign_images(
 ):
     """Gera imagens (DALL·E) a partir de `image_prompts`; opcional IMG-2 grava no Storage."""
     uid = resolve_user_id_optional_jwt(authorization, user_id)
+    res = run_campaign_images_job(
+        user_id=uid,
+        campaign_id=campaign_id,
+        sins=list(body.sins) if body.sins else None,
+        require_openai=True,
+    )
+    if not res.get("success"):
+        code = res.get("code")
+        if code == "no_openai":
+            raise HTTPException(
+                status_code=503,
+                detail="OPENAI_API_KEY não configurada na API.",
+            )
+        if code == "not_found":
+            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+        if code == "no_prompts":
+            raise HTTPException(
+                status_code=400,
+                detail="Campanha sem image_prompts utilizáveis.",
+            )
+        if code == "gen_failed":
+            raise HTTPException(
+                status_code=502,
+                detail=res.get("detail") or {"message": "Nenhuma imagem gerada."},
+            )
+        raise HTTPException(status_code=500, detail=str(code))
+    return GenerateCampaignImagesResponse(
+        campaign_id=int(res["campaign_id"]),
+        generated=res["generated"],
+        errors=res.get("errors") or {},
+    )
+
+
+@app.post(
+    "/campaign/by-id/{campaign_id}/images/generate/async",
+    response_model=TaskAcceptedResponse,
+    status_code=202,
+)
+def generate_campaign_images_async(
+    campaign_id: int,
+    body: GenerateCampaignImagesBody = GenerateCampaignImagesBody(),
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Enfileira geração DALL·E (vários gatilhos podem demorar). Poll: `GET /tasks/{task_id}`."""
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
     if not is_openai_image_configured():
         raise HTTPException(
             status_code=503,
             detail="OPENAI_API_KEY não configurada na API.",
         )
-    from src.Infrastructure.Persistence.database import SessionLocal
-    from src.Infrastructure.Persistence.repositories import CampaignRepository
-
-    db = SessionLocal()
-    try:
-        cr = CampaignRepository(db)
-        row = cr.get_by_id_with_product(campaign_id=campaign_id, user_id=uid)
-        if row is None:
-            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
-        campaign, _product = row
-        prompts_raw = campaign.image_prompts or {}
-        prompts: Dict[str, str] = {}
-        if isinstance(prompts_raw, dict):
-            for k, v in prompts_raw.items():
-                if isinstance(v, str) and v.strip():
-                    prompts[str(k)] = v
-        if not prompts:
-            raise HTTPException(
-                status_code=400,
-                detail="Campanha sem image_prompts utilizáveis.",
-            )
-
-        only = list(body.sins) if body.sins else None
-        ok, errors = generate_images_for_prompts(
-            prompts,
-            only_keys=only,
+    sins_arg = list(body.sins) if body.sins else None
+    ar = campaign_images_task.delay(uid, campaign_id, sins_arg)
+    if not task_owner_set(ar.id, uid):
+        raise HTTPException(
+            status_code=503,
+            detail="Fila indisponível (REDIS_URL ou Redis). Use POST síncrono.",
         )
-        if not ok:
-            raise HTTPException(
-                status_code=502,
-                detail={
-                    "message": "Nenhuma imagem gerada.",
-                    "errors": errors,
-                },
-            )
-
-        now = datetime.now(timezone.utc).isoformat()
-        stamped = {k: {**v, "generated_at": now} for k, v in ok.items()}
-        stamped = enrich_stamped_images_with_storage(
-            user_id=uid,
-            campaign_id=campaign_id,
-            stamped=stamped,
-        )
-        updated = cr.merge_generated_images(
-            campaign_id=campaign_id,
-            user_id=uid,
-            new_images=stamped,
-        )
-        if updated is None:
-            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
-
-        if os.getenv("NEXUS_IMAGE_GEN_ACTIVITY_LOG") == "1":
-            log_nexus_activity(
-                uid,
-                f"Imagens DALL·E geradas (campanha {campaign_id})",
-                "success" if not errors else "warning",
-                {"campaign_id": campaign_id, "ok": list(ok.keys()), "errors": errors},
-            )
-
-        return GenerateCampaignImagesResponse(
-            campaign_id=campaign_id,
-            generated=stamped,
-            errors=errors,
-        )
-    finally:
-        db.close()
+    return TaskAcceptedResponse(
+        task_id=ar.id,
+        poll_path=f"/tasks/{ar.id}",
+    )
 
 
 @app.patch("/campaign/by-id/{campaign_id}", response_model=CampaignResponse)

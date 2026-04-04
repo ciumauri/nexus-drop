@@ -58,11 +58,11 @@ def client(monkeypatch):
             return fake_campaign
 
     monkeypatch.setattr(
-        "src.Infrastructure.Persistence.repositories.CampaignRepository",
+        "src.Application.Services.campaign_images_job.CampaignRepository",
         FakeCampaignRepo,
     )
     monkeypatch.setattr(
-        "src.Infrastructure.Persistence.database.SessionLocal",
+        "src.Application.Services.campaign_images_job.SessionLocal",
         lambda: MagicMock(),
     )
 
@@ -81,7 +81,7 @@ def client(monkeypatch):
         return out, {}
 
     monkeypatch.setattr(
-        "src.main.generate_images_for_prompts",
+        "src.Application.Services.campaign_images_job.generate_images_for_prompts",
         fake_gen,
     )
 
@@ -133,8 +133,16 @@ def test_generate_images_no_prompts(client, monkeypatch):
             return (fake_campaign, fake_product)
 
     monkeypatch.setattr(
-        "src.Infrastructure.Persistence.repositories.CampaignRepository",
+        "src.Application.Services.campaign_images_job.CampaignRepository",
         FakeRepo,
+    )
+    monkeypatch.setattr(
+        "src.Application.Services.campaign_images_job.SessionLocal",
+        lambda: MagicMock(),
+    )
+    monkeypatch.setattr(
+        "src.Application.Services.campaign_images_job.is_openai_image_configured",
+        lambda: True,
     )
     tc = TestClient(app)
     r = tc.post(

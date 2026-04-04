@@ -1,10 +1,10 @@
-"""Tarefas Celery: bulk de campanhas e publicação em lote."""
+"""Tarefas Celery: bulk, publicação em lote e geração de imagens (DALL·E)."""
 
 from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from src.Application.Services.aliexpress_mining_stub import run_aliexpress_mining_scan_stub
 from src.Application.Services.margin_guard_activity import (
@@ -15,6 +15,7 @@ from src.Application.Services.sh_quote_refresh import run_sh_quote_refresh_tick
 from src.Application.Services.shopee_mining_stub import run_shopee_mining_scan_stub
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
+from src.Application.Services.campaign_images_job import run_campaign_images_job
 from src.Infrastructure.celery_app import app as celery_app
 from src.Infrastructure.sh_user_margin_snapshot import (
     store_user_margin_snapshots_from_tick,
@@ -108,6 +109,35 @@ def publish_bulk_task(
         publish_usecase=pub,
         progress_callback=report,
     )
+
+
+@celery_app.task(
+    bind=True,
+    name="nexus.campaign_images",
+    soft_time_limit=_sec("NEXUS_CELERY_CAMPAIGN_IMAGES_SOFT_LIMIT", "900"),
+    time_limit=_sec("NEXUS_CELERY_CAMPAIGN_IMAGES_TIME_LIMIT", "1200"),
+)
+def campaign_images_task(
+    self,
+    user_id: str,
+    campaign_id: int,
+    sins: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """IMG-1 async: DALL·E + Storage + merge em `generated_images`."""
+    res = run_campaign_images_job(
+        user_id=user_id,
+        campaign_id=campaign_id,
+        sins=sins,
+        require_openai=True,
+    )
+    if not res.get("success"):
+        code = res.get("code") or "error"
+        detail = res.get("detail")
+        msg = f"{code}"
+        if detail:
+            msg = f"{code}: {detail}"
+        raise RuntimeError(msg[:4000])
+    return res
 
 
 @celery_app.task(name="nexus.beat_tick")
