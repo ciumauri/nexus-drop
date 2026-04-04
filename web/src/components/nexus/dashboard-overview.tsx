@@ -121,6 +121,7 @@ export function DashboardOverview() {
   const [minedProducts, setMinedProducts] = useState<MinedProductRow[] | null>(null);
   const [minedError, setMinedError] = useState<string | null>(null);
   const [cognitiveBusyId, setCognitiveBusyId] = useState<number | null>(null);
+  const [opportunityBusyId, setOpportunityBusyId] = useState<number | null>(null);
   const [marginGuard, setMarginGuard] = useState<MarginGuardLast | null>(null);
   const [marginGuardReady, setMarginGuardReady] = useState(false);
   const [pubsRecent, setPubsRecent] = useState<TenantPublicationsRecent | null>(null);
@@ -353,6 +354,35 @@ export function DashboardOverview() {
       cancelled = true;
     };
   }, [userId]);
+
+  async function patchOpportunityStatus(opportunityId: number, status: "accepted" | "dismissed") {
+    if (!userId) return;
+    setOpportunityBusyId(opportunityId);
+    setMinedError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const q = new URLSearchParams({ user_id: userId });
+      const res = await fetch(`/api/nexus/tenant/opportunities/${opportunityId}/status?${q}`, {
+        method: "PATCH",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      setMinedProducts((prev) => {
+        if (!prev) return prev;
+        if (status === "dismissed") {
+          return prev.filter((row) => row.opportunity_id !== opportunityId);
+        }
+        return prev.map((row) =>
+          row.opportunity_id === opportunityId ? { ...row, opportunity_status: status } : row,
+        );
+      });
+    } catch (e) {
+      setMinedError(e instanceof Error ? e.message : "Erro ao atualizar oportunidade.");
+    } finally {
+      setOpportunityBusyId(null);
+    }
+  }
 
   async function classifyMinedProduct(productId: number) {
     if (!userId) return;
@@ -623,6 +653,32 @@ export function DashboardOverview() {
                       >
                         Abrir fonte
                       </Link>
+                    ) : null}
+                    {p.opportunity_id != null &&
+                    (p.opportunity_status === "open" || p.opportunity_status == null) ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={opportunityBusyId === p.opportunity_id}
+                          onClick={() => void patchOpportunityStatus(p.opportunity_id!, "accepted")}
+                          className="text-xs rounded-md border border-primary/40 bg-primary/10 px-2 py-1 hover:bg-primary/15 disabled:opacity-50"
+                        >
+                          {opportunityBusyId === p.opportunity_id ? "…" : "Aceitar"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={opportunityBusyId === p.opportunity_id}
+                          onClick={() => void patchOpportunityStatus(p.opportunity_id!, "dismissed")}
+                          className="text-xs rounded-md border border-border bg-background px-2 py-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                        >
+                          Dispensar
+                        </button>
+                      </>
+                    ) : null}
+                    {p.opportunity_id != null && p.opportunity_status === "accepted" ? (
+                      <Badge variant="outline" className="text-xs font-normal">
+                        aceite
+                      </Badge>
                     ) : null}
                   </div>
                 </li>

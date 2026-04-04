@@ -20,7 +20,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [ ] **AM-2** — **(parcial)** `nexus.mining_aliexpress_tick` + stub; Beat **04:00 UTC**; **opt-in** persistência demo (`NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID`, dedup `NEXUS_MINING_STUB_DEDUP_HOURS`). **Falta:** API/scraper real, catálogo minerado.
 - [ ] **AM-3** — **(parcial)** `nexus.mining_shopee_tick` + stub; Beat **05:00 UTC**; mesmo opt-in de persistência stub que AM-2. **Falta:** Open Platform / ingest real.
 - [ ] **AM-4** — **(parcial)** Coluna `products.cognitive_selection` + `POST /product/{id}/cognitive-score`; geração de campanha grava o mesmo payload no produto (novo ou `existing_product_id`); dashboard mostra pecado / botão Classificar. **Falta:** fila assíncrona se N grande; re-score automático no ingest minerador.
-- [ ] **AM-5** — **(parcial)** Tabela **`opportunities`** (Alembic 008) + stub persist cria produto + oportunidade; **`GET /tenant/opportunities`**, **`PATCH …/status`**; dashboard prioriza oportunidades com *fallback* `product/list?mined_only`; classificação AM-4 sincroniza `opportunities.cognitive_selection`. **Falta:** fila assíncrona de scoring em volume; ingest real AM-2/3 sem stub.
+- [ ] **AM-5** — **(parcial)** Tabela **`opportunities`** (Alembic 008) + stub persist cria produto + oportunidade; **`GET /tenant/opportunities`**, **`PATCH …/status`**; dashboard com **Aceitar / Dispensar** + *fallback* `product/list?mined_only`; AM-4 sincroniza `opportunities.cognitive_selection`. **Falta:** fila assíncrona de scoring em volume; ingest real AM-2/3 sem stub.
 
 ### B. Publicação em lote (bulk push)
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — AM-5: tabela `opportunities` + API tenant + dashboard; Alembic 008. SH-2/3 parciais.
+Última atualização: **2026-04-03** — AM-5: ações Aceitar/Dispensar no dashboard. SH-2/3 parciais.
