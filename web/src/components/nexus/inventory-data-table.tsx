@@ -34,6 +34,10 @@ export type ProductRow = {
   prices?: Record<string, number>;
   aliexpress_url?: string | null;
   status?: string | null;
+  /** AM-1 / AM-5: proveniência auto-mining */
+  source?: string | null;
+  mined_at?: string | null;
+  cognitive_selection?: { pecado_primario?: string } | null;
 };
 
 type Props = {
@@ -103,6 +107,16 @@ export function InventoryDataTable({ data, selected, onToggle }: Props) {
               {row.original.status ? (
                 <Badge variant="secondary" className="shrink-0 font-normal text-xs">
                   {row.original.status}
+                </Badge>
+              ) : null}
+              {row.original.source ? (
+                <Badge variant="outline" className="shrink-0 font-normal text-[0.65rem]">
+                  {row.original.source}
+                </Badge>
+              ) : null}
+              {row.original.cognitive_selection?.pecado_primario ? (
+                <Badge variant="secondary" className="shrink-0 font-normal text-[0.65rem]">
+                  {row.original.cognitive_selection.pecado_primario}
                 </Badge>
               ) : null}
             </div>
@@ -189,7 +203,10 @@ export function InventoryDataTable({ data, selected, onToggle }: Props) {
     globalFilterFn: (row, _columnId, filterValue) => {
       const q = String(filterValue ?? "").toLowerCase().trim();
       if (!q) return true;
-      return String(row.original.name).toLowerCase().includes(q);
+      const name = String(row.original.name).toLowerCase();
+      const src = String(row.original.source ?? "").toLowerCase();
+      const sin = String(row.original.cognitive_selection?.pecado_primario ?? "").toLowerCase();
+      return name.includes(q) || src.includes(q) || sin.includes(q);
     },
   });
 

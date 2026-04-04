@@ -24,6 +24,10 @@ type ProductListItem = {
   prices?: Record<string, number>;
   aliexpress_url?: string | null;
   status?: string | null;
+  source?: string | null;
+  external_url?: string | null;
+  mined_at?: string | null;
+  cognitive_selection?: { pecado_primario?: string } | null;
 };
 
 type BulkCampaignItemResult = {
@@ -49,6 +53,8 @@ export default function Page() {
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
   const [bulkPublish, setBulkPublish] = useState(false);
+  /** AM-5: mesmo endpoint que o dashboard — só produtos com `source` (mining). */
+  const [minedOnly, setMinedOnly] = useState(false);
   /** Durante fila async: percentagem e texto (Celery PROGRESS). */
   const [bulkTaskProgress, setBulkTaskProgress] = useState<{
     percent: number;
@@ -94,8 +100,9 @@ export default function Page() {
     void (async () => {
       try {
         const auth = await getNexusAuthHeaders();
+        const mined = minedOnly ? "&mined_only=true" : "";
         const r = await fetch(
-          `/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}`,
+          `/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}${mined}`,
           { headers: { ...auth } },
         );
         if (!r.ok) throw new Error(await r.text());
@@ -112,7 +119,7 @@ export default function Page() {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, minedOnly]);
 
   const rows = useMemo(() => data ?? [], [data]);
 
@@ -190,7 +197,8 @@ export default function Page() {
           Meus produtos
         </h1>
         <p className="text-sm text-muted-foreground">
-          Tabela com ordenação e filtro por nome. O lote usa fila Celery quando Redis + worker estão ativos; com fila ativa vês progresso aproximado por item. Opcional: publicar no Meli (token MELI na API).
+          Tabela com ordenação e filtro por nome (inclui fonte minerada e pecado cognitivo). O lote usa fila
+          Celery quando Redis + worker estão ativos. Opcional: publicar no Meli (token MELI na API).
         </p>
       </div>
       <Card>
@@ -225,7 +233,9 @@ export default function Page() {
             </div>
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nenhum produto encontrado ainda.
+              {minedOnly
+                ? "Nenhum produto com origem de mining (campo source). Usa AM-2/AM-3 stub com persistência ou cria produtos com source."
+                : "Nenhum produto encontrado ainda."}
             </p>
           ) : (
             <div className="grid gap-2">
@@ -252,6 +262,17 @@ export default function Page() {
                     Ver campanhas
                   </Link>
                 </div>
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+                  <Switch
+                    checked={minedOnly}
+                    onCheckedChange={(v) => {
+                      setMinedOnly(Boolean(v));
+                      setSelected(new Set());
+                    }}
+                    aria-label="Mostrar só produtos minerados"
+                  />
+                  <span>Só oportunidades mineradas</span>
+                </label>
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                   <Switch
                     checked={bulkPublish}

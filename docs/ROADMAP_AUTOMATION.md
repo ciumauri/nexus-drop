@@ -20,7 +20,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [ ] **AM-2** — **(parcial)** `nexus.mining_aliexpress_tick` + stub; Beat **04:00 UTC**; **opt-in** persistência demo (`NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID`, dedup `NEXUS_MINING_STUB_DEDUP_HOURS`). **Falta:** API/scraper real, catálogo minerado.
 - [ ] **AM-3** — **(parcial)** `nexus.mining_shopee_tick` + stub; Beat **05:00 UTC**; mesmo opt-in de persistência stub que AM-2. **Falta:** Open Platform / ingest real.
 - [ ] **AM-4** — **(parcial)** Coluna `products.cognitive_selection` + `POST /product/{id}/cognitive-score`; geração de campanha grava o mesmo payload no produto (novo ou `existing_product_id`); dashboard mostra pecado / botão Classificar. **Falta:** fila assíncrona se N grande; re-score automático no ingest minerador.
-- [ ] **AM-5** — **(parcial)** `GET /product/list?mined_only=true` + `cognitive_selection` na resposta; vitrine no dashboard. **Falta:** modelo “oportunidade” dedicado / fila se for assíncrono.
+- [ ] **AM-5** — **(parcial)** `GET /product/list?mined_only=true` + `cognitive_selection` na resposta; vitrine no **dashboard** + **inventário** (switch “Só oportunidades mineradas”, badges `source` / pecado). **Falta:** modelo “oportunidade” dedicado em Postgres / fila assíncrona de scoring.
 
 ### B. Publicação em lote (bulk push)
 
@@ -43,7 +43,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
 - [x] **UI-1** — Integrações + publicação com overlay Supabase→env para **Meli**, **Amazon SP-API** e **Shopee** (`build_amazon_adapter_for_user`, `resolve_shopee_for_publish`); Shopee exige `access_token` em integrations ou `SHOPEE_ACCESS_TOKEN`. **Falta:** polish wizard multi-passo.
-- [ ] **UI-2** — **(parcial)** Cartão **MarginGuard (último pulso)** + oportunidades mineradas / Classificar (AM-4). **Falta:** vitrine rica (ações em lote, stress scores) quando ingest AM-2/3 estiver ativo.
+- [ ] **UI-2** — **(parcial)** Cartão **MarginGuard (último pulso)** + oportunidades mineradas / Classificar (AM-4) + inventário com filtro minerados e badges cognitivos. **Falta:** vitrine rica (ações em lote dedicadas a oportunidades, stress scores) quando ingest AM-2/3 estiver ativo.
 - [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
 - [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — SH-2: tarefa Beat + HTTP opt-in para popular `sh_quote_cache`; roadmap SH-2 ainda parcial (robustez). SH-1/4/5 entregues no código; SH-3 aberto.
+Última atualização: **2026-04-03** — Inventário: filtro minerados + badges AM-5; SH-2 Beat + HTTP opt-in (commit anterior). SH-1/4/5 no código; SH-2/3/AM-5 parciais.
