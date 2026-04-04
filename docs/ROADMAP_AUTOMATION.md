@@ -18,7 +18,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - [x] **AM-1** — Alembic `005` / colunas `source`, `external_url`, `mined_at`; modelo SQLAlchemy; `MinedProductDraft`.
 - [x] **AM-2** — `nexus.mining_aliexpress_tick` + stub, Beat 04:00 UTC, opt-in persistência demo (`NEXUS_MINING_STUB_*`). **Próximo:** ingest AliExpress real (API/scraper estável, catálogo).
-- [x] **AM-3** — `nexus.mining_shopee_tick` + stub, Beat 05:00 UTC, mesmo opt-in de persistência stub. **Próximo:** Shopee Open Platform / ingest real.
+- [x] **AM-3** — **Radar multi-marketplace (plugável):** pacote `marketplace_spy` — `MarketplaceSpyProvider` + `register_marketplace_spy_provider` + `iter_enabled_marketplace_spies`; stubs **Meli BR, Shopee BR, Amazon.com.br, Magalu** (extensível a milhares de canais sem mudar o orquestrador). Beat mantém o nome histórico `nexus.mining_shopee_tick`; alias `nexus.mining_marketplace_spy_tick`. Env: `NEXUS_MARKETPLACE_SPY_CHANNELS`, `NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK`. **Próximo:** uma implementação real por canal (API/feed); mineração reversa (demanda → fonte) encadeada ao AM-2.
 - [x] **AM-4** — `products.cognitive_selection`, `POST /product/{id}/cognitive-score`, geração alinha payload (novo / `existing_product_id`), dashboard “Classificar”, activity log na classificação. **Próximo:** fila assíncrona para N grande + re-score no ingest minerador.
 - [x] **AM-5** — `opportunities` (008), stub persist, `GET/PATCH /tenant/opportunities`, bulk-status, dashboard (lote, CTA gerar campanha), sync `cognitive_selection` em oportunidades. **Próximo:** fila de scoring em volume + ingest sem só stub.
 
@@ -98,6 +98,6 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Legenda dos prefixos
 
-- **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
+- **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança · **AM-3** inclui registry `marketplace_spy` (N canais).
 
 Última revisão: **2026-04-03** — SSE para estado de tarefas Celery (API + `nexus-bulk-async`) documentado em **BP-1** / **UI-4**; **IMG-1** aponta para barra SSE em UI. `[ ]` mantém-se: deploy Supabase (AL-1…3, SEC-2), bucket IMG-2. **Próximo:** = evolução pós-MVP (proxy, IMG UI, ingest real AM/SH), sem anular entregas `[x]`.

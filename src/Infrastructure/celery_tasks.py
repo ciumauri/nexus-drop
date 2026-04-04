@@ -175,7 +175,13 @@ def mining_aliexpress_tick() -> Dict[str, Any]:
 
 @celery_app.task(name="nexus.mining_shopee_tick")
 def mining_shopee_tick() -> Dict[str, Any]:
-    """AM-3: scan Shopee por região (stub até haver API e persistência)."""
+    """AM-3: radar multi-marketplace (registry `marketplace_spy`; nome da task mantido por compat)."""
+    return run_shopee_mining_scan_stub()
+
+
+@celery_app.task(name="nexus.mining_marketplace_spy_tick")
+def mining_marketplace_spy_tick() -> Dict[str, Any]:
+    """Alias explícito do mesmo orquestrador multi-canal."""
     return run_shopee_mining_scan_stub()
 
 
