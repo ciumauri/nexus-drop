@@ -100,6 +100,18 @@ SELECT id, email, is_platform_admin FROM public.profiles WHERE is_platform_admin
 
 Depois de iniciares sessão com esse utilizador, em **`/settings`** aparece o separador **Administração do sistema**, onde podes editar toggles e limiares operacionais (`NEXUS_*` gravados em `system_runtime_settings`). **Segredos** (chaves API, URLs de infra) continuam no `.env`; vê [`.env.example`](../.env.example) na raiz.
 
+### `system_runtime_settings` sem linhas — é normal
+
+A tabela **pode ficar vazia para sempre** se nunca gravares pela UI: a API e os workers usam a mesma ordem de precedência — **valor na linha da tabela** (se existir) → **variável no `.env`** com o mesmo nome → **defeito no código**. O painel de admin mostra sempre o valor *efectivo* e a origem (`default`, `environment` ou `database`).
+
+Só aparecem linhas depois de **Guardar tudo** (ou de um `INSERT` manual). Para confirmar que a tabela existe:
+
+```sql
+SELECT * FROM public.system_runtime_settings LIMIT 5;
+```
+
+Se o `SELECT` der erro “relation does not exist”, corre **`alembic upgrade head`** no ambiente que usa essa `DATABASE_URL`.
+
 ## Roadmap de automação (produto)
 
 Plano phased para **descoberta automática**, **publicação em lote**, **sincronização de preço (self-healing)**, onboarding, imagens via IA e **feed de atividade em tempo real**: ver [**`docs/ROADMAP_AUTOMATION.md`**](./ROADMAP_AUTOMATION.md) (tasks com IDs `AM-*`, `BP-*`, `SH-*`, etc.).
