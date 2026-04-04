@@ -18,6 +18,18 @@ export type CampaignGenerateResponse = {
   };
   copies?: Record<string, CampaignCopyBlock>;
   image_prompts?: Record<string, string>;
+  /** IMG-1 — URLs DALL·E e metadados por gatilho. */
+  generated_images?: Record<
+    string,
+    {
+      url?: string;
+      revised_prompt?: string;
+      model?: string;
+      size?: string;
+      quality?: string;
+      generated_at?: string;
+    }
+  >;
   strategy?: {
     cognitive_arbitrage?: {
       pecado_primario?: string;

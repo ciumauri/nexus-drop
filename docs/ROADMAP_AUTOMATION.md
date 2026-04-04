@@ -51,9 +51,9 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 3 — Imagens com IA
 
-- [ ] **IMG-1** — Pipeline `image_prompts` → DALL·E 3 ou API compatível (secrets só backend).
-- [ ] **IMG-2** — URLs em Supabase Storage / S3 + metadados em Postgres/RLS.
-- [ ] **IMG-3** — UI: pré-visualizar / substituir capa antes do publish em lote.
+- [x] **IMG-1** — `POST /campaign/by-id/{id}/images/generate`, `openai_image_service`, coluna `campaigns.generated_images`, env `OPENAI_API_KEY` / `NEXUS_DALLE_*`. **Próximo:** fila assíncrona se N gatilhos + custo.
+- [ ] **IMG-2** — URLs em Supabase Storage / S3 + metadados em Postgres/RLS (URLs OpenAI são temporárias).
+- [x] **IMG-3** — UI mínima: detalhe da campanha — gerar DALL·E + pré-visualização por gatilho. **Próximo:** escolher capa para publish em lote + crop.
 
 ---
 
@@ -67,7 +67,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### Backend
 
-- [x] **AL-4** — `log_nexus_activity` em generate, publish, bulks, MarginGuard (opt-ins), oportunidades (PATCH + bulk), tick SH-2 (`NEXUS_SH_QUOTE_ACTIVITY_LOG`), classificação cognitiva. **Próximo:** eventos com preço live / republicação automática.
+- [x] **AL-4** — `log_nexus_activity` em generate, publish, bulks, MarginGuard (opt-ins), oportunidades (PATCH + bulk), tick SH-2 (`NEXUS_SH_QUOTE_ACTIVITY_LOG`), classificação cognitiva, geração DALL·E (`NEXUS_IMAGE_GEN_ACTIVITY_LOG`). **Próximo:** eventos com preço live / republicação automática.
 
 ### Frontend
 
@@ -90,7 +90,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 1. AL-1 → AL-3 no Supabase; depois fechar AL-4 segundo o teu critério de eventos.
 2. BP-5 se quiseres hardening antes de escala.
 3. SH-2 / SH-3 produção; AM-2 / AM-3 / AM-5 produção.
-4. UI-2 polish + IMG-*.
+4. UI-2 polish; **IMG-2** (storage persistente) após IMG-1.
 5. SEC-2 / SEC-3.
 
 ---
@@ -99,4 +99,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — `[x]` alinhado ao código no repo; `[ ]` = deploy Supabase (AL-1…3, SEC-2) ou IMG-*; **Próximo:** = hardening/produção sem apagar o que já foi entregue.
+Última atualização: **2026-04-03** — `[x]` alinhado ao código no repo; `[ ]` = deploy Supabase (AL-1…3, SEC-2) e **IMG-2**; **Próximo:** = hardening/produção sem apagar o que já foi entregue.

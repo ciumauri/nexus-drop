@@ -134,6 +134,8 @@ export default function CampaignDetailPage() {
   const [selectedCopyKeyBySin, setSelectedCopyKeyBySin] = useState<
     Partial<Record<NexusSin, string>>
   >({});
+  const [imgGenBusy, setImgGenBusy] = useState(false);
+  const [imgGenError, setImgGenError] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -222,6 +224,49 @@ export default function CampaignDetailPage() {
     };
   }, [payload?.campaign_id, payload?.persisted_at]);
 
+  async function generateDalleImages() {
+    if (!userId || !Number.isFinite(campaignId) || campaignId <= 0) return;
+    setImgGenBusy(true);
+    setImgGenError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const r = await fetch(
+        `/api/nexus/campaign/by-id/${campaignId}/images/generate?user_id=${encodeURIComponent(userId)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...auth,
+          },
+          body: JSON.stringify({}),
+        },
+      );
+      if (!r.ok) {
+        const t = await r.text();
+        throw new Error(t || r.statusText);
+      }
+      const raw = (await r.json()) as {
+        generated?: CampaignGenerateResponse["generated_images"];
+      };
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          generated_images: {
+            ...(prev.generated_images ?? {}),
+            ...(raw.generated ?? {}),
+          },
+        };
+      });
+    } catch (e) {
+      setImgGenError(
+        e instanceof Error ? e.message : "Falha ao gerar imagens.",
+      );
+    } finally {
+      setImgGenBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-8 max-w-6xl">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -305,6 +350,32 @@ export default function CampaignDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              {payload?.image_prompts &&
+              Object.keys(payload.image_prompts).length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={
+                      imgGenBusy || !userId || !payload?.campaign_id
+                    }
+                    onClick={() => void generateDalleImages()}
+                  >
+                    {imgGenBusy
+                      ? "A gerar (DALL·E)…"
+                      : "Gerar imagens (DALL·E)"}
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    Consome créditos OpenAI; URLs expiram (ver IMG-2 no roadmap).
+                  </span>
+                </div>
+              ) : null}
+              {imgGenError ? (
+                <p className="text-sm text-destructive whitespace-pre-wrap">
+                  {imgGenError}
+                </p>
+              ) : null}
               {!payload?.image_prompts ||
               Object.keys(payload.image_prompts).length === 0 ? (
                 <p className="text-sm text-muted-foreground">
@@ -333,9 +404,24 @@ export default function CampaignDetailPage() {
                             resposta da API.
                           </p>
                         ) : (
-                          <pre className="max-h-[360px] overflow-auto rounded-lg border border-border/80 bg-muted/30 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-                            {prompt}
-                          </pre>
+                          <>
+                            <pre className="max-h-[360px] overflow-auto rounded-lg border border-border/80 bg-muted/30 p-3 text-xs leading-relaxed whitespace-pre-wrap">
+                              {prompt}
+                            </pre>
+                            {payload?.generated_images?.[s]?.url ? (
+                              <div className="mt-3 space-y-1">
+                                <p className="text-xs text-muted-foreground">
+                                  Pré-visualização (URL temporária da API)
+                                </p>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={payload.generated_images[s].url}
+                                  alt={`Imagem gerada — ${s}`}
+                                  className="max-h-72 max-w-full rounded-lg border object-contain bg-muted/20"
+                                />
+                              </div>
+                            ) : null}
+                          </>
                         )}
                       </TabsContent>
                     );

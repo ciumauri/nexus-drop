@@ -22,9 +22,10 @@ create policy "activity_logs_select_own"
   for select
   using (auth.uid() = user_id);
 
--- Inserção a partir do cliente: opcional — preferir backend com service role
--- ou desativar insert público e usar apenas Edge/API.
--- create policy "activity_logs_insert_own" ...
+-- Inserção: o backend Nexus usa SUPABASE_SERVICE_ROLE_KEY (bypass RLS).
+-- (AL-2) Se precisares de insert a partir do Edge com JWT do utilizador:
+-- create policy "activity_logs_insert_own" on public.activity_logs
+--   for insert with check (auth.uid() = user_id);
 
 comment on table public.activity_logs is 'Eventos de automação Nexus (bulk publish, margin guard, IA) para feed Realtime.';
 

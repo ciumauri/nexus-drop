@@ -41,7 +41,9 @@ class Campaign(Base):
     # Conteúdo gerado
     copies = Column(JSON)  # Copies por gatilho/passo
     image_prompts = Column(JSON)  # Prompts de imagem
-    
+    # IMG-1: URLs DALL·E (temporárias); IMG-2 = Supabase Storage
+    generated_images = Column(JSON, nullable=True)
+
     # Configuração
     target_markets = Column(JSON)  # ["MELI", "AMAZON_USA", "SHOPEE"]
     strategy_config = Column(JSON)  # Configurações específicas

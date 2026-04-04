@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Body, Header
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Annotated, Dict, Any, List, Optional
 from datetime import datetime, timezone
@@ -47,6 +47,10 @@ from src.nexus_runtime import (
     get_orchestrator,
     get_publish_usecase,
     get_shopee_adapter,
+)
+from src.Infrastructure.AI.openai_image_service import (
+    generate_images_for_prompts,
+    is_openai_image_configured,
 )
 
 app = FastAPI(
@@ -100,6 +104,10 @@ class CampaignResponse(BaseModel):
     copies: Dict[str, Any]  # Mudado para Any para aceitar objetos
     image_prompts: Dict[str, Any]  # Mudado para Any
     strategy: Dict[str, Any]
+    generated_images: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="IMG-1: metadados por gatilho (url DALL·E, modelo, etc.)",
+    )
     campaign_id: Optional[int] = Field(
         default=None,
         description="ID interno (PostgreSQL) quando persistido",
@@ -108,6 +116,19 @@ class CampaignResponse(BaseModel):
         default=None,
         description="ISO timestamp quando devolvido por endpoints que expõem persistência",
     )
+
+
+class GenerateCampaignImagesBody(BaseModel):
+    sins: Optional[List[str]] = Field(
+        default=None,
+        description="Chaves em image_prompts; omitir = todas (até NEXUS_DALLE_MAX_KEYS).",
+    )
+
+
+class GenerateCampaignImagesResponse(BaseModel):
+    campaign_id: int
+    generated: Dict[str, Any] = Field(default_factory=dict)
+    errors: Dict[str, str] = Field(default_factory=dict)
 
 class CampaignListItem(BaseModel):
     campaign_id: int
@@ -840,6 +861,7 @@ def generate_campaign(
             copies=campaign["copies"],
             image_prompts=campaign["image_prompts"],
             strategy=campaign["strategy"],
+            generated_images=None,
             campaign_id=campaign_id,
             persisted_at=None,
         )
@@ -1030,6 +1052,7 @@ def get_campaign_by_id(
         campaign, product = row
         ts = campaign.updated_at or campaign.created_at
         persisted_at = ts.isoformat() if ts is not None else None
+        gi = campaign.generated_images
         return CampaignResponse(
             product={
                 "name": product.name,
@@ -1040,8 +1063,89 @@ def get_campaign_by_id(
             copies=campaign.copies or {},
             image_prompts=campaign.image_prompts or {},
             strategy=campaign.strategy_config or {},
+            generated_images=gi if isinstance(gi, dict) else None,
             campaign_id=campaign.id,
             persisted_at=persisted_at,
+        )
+    finally:
+        db.close()
+
+
+@app.post(
+    "/campaign/by-id/{campaign_id}/images/generate",
+    response_model=GenerateCampaignImagesResponse,
+)
+def generate_campaign_images(
+    campaign_id: int,
+    body: GenerateCampaignImagesBody = GenerateCampaignImagesBody(),
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """IMG-1: gera imagens DALL·E a partir de `image_prompts` gravados na campanha."""
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    if not is_openai_image_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="OPENAI_API_KEY não configurada na API.",
+        )
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        row = cr.get_by_id_with_product(campaign_id=campaign_id, user_id=uid)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+        campaign, _product = row
+        prompts_raw = campaign.image_prompts or {}
+        prompts: Dict[str, str] = {}
+        if isinstance(prompts_raw, dict):
+            for k, v in prompts_raw.items():
+                if isinstance(v, str) and v.strip():
+                    prompts[str(k)] = v
+        if not prompts:
+            raise HTTPException(
+                status_code=400,
+                detail="Campanha sem image_prompts utilizáveis.",
+            )
+
+        only = list(body.sins) if body.sins else None
+        ok, errors = generate_images_for_prompts(
+            prompts,
+            only_keys=only,
+        )
+        if not ok:
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "message": "Nenhuma imagem gerada.",
+                    "errors": errors,
+                },
+            )
+
+        now = datetime.now(timezone.utc).isoformat()
+        stamped = {k: {**v, "generated_at": now} for k, v in ok.items()}
+        updated = cr.merge_generated_images(
+            campaign_id=campaign_id,
+            user_id=uid,
+            new_images=stamped,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+
+        if os.getenv("NEXUS_IMAGE_GEN_ACTIVITY_LOG") == "1":
+            log_nexus_activity(
+                uid,
+                f"Imagens DALL·E geradas (campanha {campaign_id})",
+                "success" if not errors else "warning",
+                {"campaign_id": campaign_id, "ok": list(ok.keys()), "errors": errors},
+            )
+
+        return GenerateCampaignImagesResponse(
+            campaign_id=campaign_id,
+            generated=stamped,
+            errors=errors,
         )
     finally:
         db.close()

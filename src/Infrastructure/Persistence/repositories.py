@@ -93,7 +93,26 @@ class CampaignRepository:
             self.db.commit()
             self.db.refresh(campaign)
         return campaign
-    
+
+    def merge_generated_images(
+        self,
+        *,
+        campaign_id: int,
+        user_id: Optional[str],
+        new_images: Dict[str, Any],
+    ) -> Optional[Campaign]:
+        """Acrescenta / substitui entradas em campaign.generated_images (JSON)."""
+        row = self.get_by_id_with_product(campaign_id=campaign_id, user_id=user_id)
+        if not row:
+            return None
+        campaign, _ = row
+        base = campaign.generated_images if isinstance(campaign.generated_images, dict) else {}
+        merged = {**base, **new_images}
+        campaign.generated_images = merged
+        self.db.commit()
+        self.db.refresh(campaign)
+        return campaign
+
     def list_ready_for_publishing(self) -> List[Campaign]:
         return self.db.query(Campaign).filter(
             Campaign.status == "ready"
