@@ -18,6 +18,11 @@ import {
   type CampaignGenerateResponse,
   type CopyVariant,
 } from "@/lib/campaign-generate-types";
+import {
+  postCampaignImagesGenerateWithQueue,
+  type BulkTaskPollSnapshot,
+} from "@/lib/nexus-bulk-async";
+import { Progress } from "@/components/ui/progress";
 
 function TabSinPanelReadonly({
   sin,
@@ -136,6 +141,8 @@ export default function CampaignDetailPage() {
   >({});
   const [imgGenBusy, setImgGenBusy] = useState(false);
   const [imgGenError, setImgGenError] = useState<string | null>(null);
+  const [imgGenProgress, setImgGenProgress] = useState<number | null>(null);
+  const [imgGenStateLabel, setImgGenStateLabel] = useState<string | null>(null);
   const [coverSaveBusy, setCoverSaveBusy] = useState(false);
   const [coverSaveError, setCoverSaveError] = useState<string | null>(null);
 
@@ -226,37 +233,34 @@ export default function CampaignDetailPage() {
     };
   }, [payload?.campaign_id, payload?.persisted_at]);
 
+  function applyImgGenProgress(snap: BulkTaskPollSnapshot) {
+    setImgGenStateLabel(snap.state);
+    setImgGenProgress(
+      typeof snap.progress === "number" ? snap.progress : null,
+    );
+  }
+
   async function generateDalleImages() {
     if (!userId || !Number.isFinite(campaignId) || campaignId <= 0) return;
     setImgGenBusy(true);
     setImgGenError(null);
+    setImgGenProgress(null);
+    setImgGenStateLabel("PENDING");
     try {
       const auth = await getNexusAuthHeaders();
-      const r = await fetch(
-        `/api/nexus/campaign/by-id/${campaignId}/images/generate?user_id=${encodeURIComponent(userId)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...auth,
-          },
-          body: JSON.stringify({}),
-        },
-      );
-      if (!r.ok) {
-        const t = await r.text();
-        throw new Error(t || r.statusText);
-      }
-      const raw = (await r.json()) as {
-        generated?: CampaignGenerateResponse["generated_images"];
-      };
+      const raw = await postCampaignImagesGenerateWithQueue({
+        campaignId,
+        headers: auth,
+        userId,
+        onProgress: applyImgGenProgress,
+      });
       setData((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
           generated_images: {
             ...(prev.generated_images ?? {}),
-            ...(raw.generated ?? {}),
+            ...(raw.generated as CampaignGenerateResponse["generated_images"]),
           },
         };
       });
@@ -266,6 +270,8 @@ export default function CampaignDetailPage() {
       );
     } finally {
       setImgGenBusy(false);
+      setImgGenProgress(null);
+      setImgGenStateLabel(null);
     }
   }
 
@@ -399,7 +405,25 @@ export default function CampaignDetailPage() {
                   </Button>
                   <span className="text-xs text-muted-foreground">
                     Consome créditos OpenAI; URLs expiram (ver IMG-2 no roadmap).
+                    Fila: progresso via SSE (sem polling).
                   </span>
+                </div>
+              ) : null}
+              {imgGenBusy ? (
+                <div className="space-y-1 max-w-md">
+                  <Progress
+                    aria-label="Progresso da geração DALL·E"
+                    indeterminate={imgGenProgress === null}
+                    value={imgGenProgress ?? 0}
+                  />
+                  {imgGenStateLabel ? (
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      {imgGenStateLabel}
+                      {typeof imgGenProgress === "number"
+                        ? ` · ${imgGenProgress}%`
+                        : null}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               {imgGenError ? (

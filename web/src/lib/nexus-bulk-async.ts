@@ -1,8 +1,8 @@
 /**
- * Bulk via Celery (202 + SSE em `/tasks/{id}/events`) com fallback ao endpoint síncrono se fila indisponível (503).
+ * Celery async no browser: 202 + SSE em `/tasks/{id}/events` (bulk publish/generate, imagens DALL·E), com fallback
+ * ao endpoint síncrono quando a fila devolve 503.
  *
- * Resiliência: reconexão ao stream com backoff se a ligação cair antes de estado terminal; após evento TIMEOUT
- * do servidor, um GET /tasks/{id} final evita falso “limbo” por race com o corte da sessão SSE.
+ * Resiliência: reconexão com backoff; após TIMEOUT do SSE, GET /tasks/{id} final evita falso “limbo”.
  */
 
 /** Chave por gesto (clique): reenvios com o mesmo valor reutilizam task_id no servidor (24h). */
@@ -335,6 +335,82 @@ export async function postPublishBulkWithQueue(options: {
       | undefined;
     if (!r) throw new Error("Tarefa concluída sem resultado.");
     return r;
+  }
+  throw new Error(j.error || "Tarefa falhou.");
+}
+
+/** Resultado alinhado a `GenerateCampaignImagesResponse` (síncrono ou `result` Celery em SUCCESS). */
+export type CampaignImagesJobResult = {
+  campaign_id: number;
+  generated: Record<string, unknown>;
+  errors: Record<string, string>;
+};
+
+/**
+ * Geração DALL·E em fila: POST …/images/generate/async + SSE; 503 → POST síncrono …/images/generate.
+ */
+export async function postCampaignImagesGenerateWithQueue(options: {
+  campaignId: number;
+  headers: Record<string, string>;
+  userId: string;
+  body?: { sins?: string[] };
+  onProgress?: (snap: BulkTaskPollSnapshot) => void;
+}): Promise<CampaignImagesJobResult> {
+  const { campaignId, headers, userId, body = {}, onProgress } = options;
+  const auth = { ...headers };
+  const q = `user_id=${encodeURIComponent(userId)}`;
+  const base = `/api/nexus/campaign/by-id/${campaignId}/images/generate`;
+
+  const reqHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...auth,
+  };
+
+  let res = await fetch(`${base}/async?${q}`, {
+    method: "POST",
+    headers: reqHeaders,
+    body: JSON.stringify(body.sins?.length ? { sins: body.sins } : {}),
+  });
+
+  if (res.status === 503) {
+    const sync = await fetch(`${base}?${q}`, {
+      method: "POST",
+      headers: reqHeaders,
+      body: JSON.stringify(body.sins?.length ? { sins: body.sins } : {}),
+    });
+    if (!sync.ok) throw new Error(await sync.text());
+    return sync.json() as Promise<CampaignImagesJobResult>;
+  }
+
+  if (res.status !== 202) throw new Error(await res.text());
+  const accept = (await res.json()) as { task_id: string; stream_path?: string };
+  const streamPath = accept.stream_path ?? `/tasks/${accept.task_id}/events`;
+
+  const j = await consumeTaskStatusSse({
+    taskId: accept.task_id,
+    streamPath,
+    headers: auth,
+    userId,
+    onProgress,
+  });
+
+  if (j.state === "SUCCESS") {
+    const raw = j.result as
+      | {
+          success?: boolean;
+          campaign_id?: number;
+          generated?: Record<string, unknown>;
+          errors?: Record<string, string>;
+        }
+      | undefined;
+    if (!raw || typeof raw.generated !== "object" || raw.generated === null) {
+      throw new Error("Tarefa concluída sem resultado de imagens.");
+    }
+    return {
+      campaign_id: Number(raw.campaign_id ?? campaignId),
+      generated: raw.generated,
+      errors: raw.errors ?? {},
+    };
   }
   throw new Error(j.error || "Tarefa falhou.");
 }
