@@ -1,5 +1,8 @@
 /**
- * Bulk via Celery (202 + poll) com fallback para endpoint síncrono se fila indisponível (503).
+ * Bulk via Celery (202 + SSE em `/tasks/{id}/events`) com fallback ao endpoint síncrono se fila indisponível (503).
+ *
+ * Resiliência: reconexão ao stream com backoff se a ligação cair antes de estado terminal; após evento TIMEOUT
+ * do servidor, um GET /tasks/{id} final evita falso “limbo” por race com o corte da sessão SSE.
  */
 
 /** Chave por gesto (clique): reenvios com o mesmo valor reutilizam task_id no servidor (24h). */
@@ -10,14 +13,27 @@ export function newBulkIdempotencyKey(): string {
   return `k_${Date.now()}_${Math.random().toString(36).slice(2, 14)}`;
 }
 
-const POLL_MS = 1200;
-const POLL_MAX = 120;
+const DEFAULT_SSE_MAX_SEC = 2700;
+const MAX_SSE_CONNECT_ATTEMPTS = 4; // 1ª ligação + 3 reconexões
+const SSE_BACKOFF_BASE_MS = 2000;
 
-function sleep(ms: number) {
-  return new Promise((r) => setTimeout(r, ms));
+function sseConfiguredMaxSec(): number {
+  const raw =
+    typeof process !== "undefined" ? process.env.NEXT_PUBLIC_NEXUS_TASK_SSE_MAX_SEC : undefined;
+  const n = raw ? Number.parseInt(raw, 10) : NaN;
+  if (Number.isFinite(n) && n >= 60) return Math.min(n, 7200);
+  return DEFAULT_SSE_MAX_SEC;
 }
 
-/** Estado devolvido pelo poll de `GET /tasks/{id}` (progresso vindo do worker Celery). */
+function userFacingSseTimeoutMessage(): string {
+  const min = Math.max(1, Math.round(sseConfiguredMaxSec() / 60));
+  return (
+    `O tempo máximo da sessão em tempo real (~${min} min) foi ultrapassado. ` +
+    "A tarefa pode ainda estar a correr: vê o resumo no feed do dashboard (Supabase activity_logs) ou tenta mais tarde."
+  );
+}
+
+/** Estado vindo dos eventos SSE (equivalente ao antigo poll `GET /tasks/{id}`). */
 export type BulkTaskPollSnapshot = {
   state: string;
   progress: number | null;
@@ -25,13 +41,169 @@ export type BulkTaskPollSnapshot = {
   total: number | null;
 };
 
+type TaskSsePayload = {
+  state: string;
+  result?: unknown;
+  error?: string | null;
+  progress?: number | null;
+  current?: number | null;
+  total?: number | null;
+};
+
+function sleep(ms: number) {
+  return new Promise<void>((r) => setTimeout(r, ms));
+}
+
+function parseSseDataBlocks(buffer: string): { events: string[]; rest: string } {
+  const parts = buffer.split(/\r?\n\r?\n/);
+  const rest = parts.pop() ?? "";
+  const events: string[] = [];
+  for (const block of parts) {
+    if (!block.trim()) continue;
+    const dataLines: string[] = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (dataLines.length) events.push(dataLines.join("\n"));
+  }
+  return { events, rest };
+}
+
+async function fetchTaskStatusOnce(
+  taskId: string,
+  headers: Record<string, string>,
+  userId: string,
+): Promise<TaskSsePayload> {
+  const q = `user_id=${encodeURIComponent(userId)}`;
+  const tr = await fetch(`/api/nexus/tasks/${encodeURIComponent(taskId)}?${q}`, {
+    headers: { ...headers },
+  });
+  if (!tr.ok) throw new Error(await tr.text());
+  return tr.json() as Promise<TaskSsePayload>;
+}
+
+/** Após TIMEOUT no SSE: estado definitivo se a tarefa já terminou; senão mensagem do API ou texto alinhado ao orçamento. */
+async function resolveAfterSseTimeout(
+  taskId: string,
+  headers: Record<string, string>,
+  userId: string,
+  sseTimeoutDetail?: string | null,
+): Promise<TaskSsePayload> {
+  const final = await fetchTaskStatusOnce(taskId, headers, userId);
+  if (final.state === "SUCCESS" || final.state === "FAILURE") return final;
+  const hint = (sseTimeoutDetail && sseTimeoutDetail.trim()) || userFacingSseTimeoutMessage();
+  throw new Error(hint);
+}
+
+function emitProgress(onProgress: ((snap: BulkTaskPollSnapshot) => void) | undefined, j: TaskSsePayload) {
+  onProgress?.({
+    state: j.state,
+    progress: typeof j.progress === "number" ? j.progress : null,
+    current: typeof j.current === "number" ? j.current : null,
+    total: typeof j.total === "number" ? j.total : null,
+  });
+}
+
+/**
+ * Uma ligação SSE até estado terminal, TIMEOUT do servidor, ou fim prematuro do stream (null = reconectar).
+ */
+async function readOneSseConnection(options: {
+  url: string;
+  headers: Record<string, string>;
+  onProgress?: (snap: BulkTaskPollSnapshot) => void;
+}): Promise<TaskSsePayload | null> {
+  const { url, headers, onProgress } = options;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Accept: "text/event-stream",
+      ...headers,
+    },
+  });
+  if (!res.ok) throw new Error(await res.text());
+
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("Resposta SSE sem corpo utilizável.");
+
+  const dec = new TextDecoder();
+  let buf = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return null;
+      buf += dec.decode(value, { stream: true });
+      const { events, rest } = parseSseDataBlocks(buf);
+      buf = rest;
+
+      for (const raw of events) {
+        let j: TaskSsePayload;
+        try {
+          j = JSON.parse(raw) as TaskSsePayload;
+        } catch {
+          continue;
+        }
+        emitProgress(onProgress, j);
+        if (j.state === "SUCCESS" || j.state === "FAILURE" || j.state === "TIMEOUT") {
+          return j;
+        }
+      }
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function consumeTaskStatusSse(options: {
+  taskId: string;
+  streamPath: string;
+  headers: Record<string, string>;
+  userId: string;
+  onProgress?: (snap: BulkTaskPollSnapshot) => void;
+}): Promise<TaskSsePayload> {
+  const { taskId, streamPath, headers, userId, onProgress } = options;
+  const q = `user_id=${encodeURIComponent(userId)}`;
+  const path = streamPath.startsWith("/") ? streamPath : `/${streamPath}`;
+  const url = `/api/nexus${path}?${q}`;
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < MAX_SSE_CONNECT_ATTEMPTS; attempt++) {
+    if (attempt > 0) {
+      await sleep(SSE_BACKOFF_BASE_MS * attempt);
+    }
+    try {
+      const j = await readOneSseConnection({ url, headers, onProgress });
+      if (j === null) {
+        lastError = new Error("Ligação SSE terminou sem estado final.");
+        continue;
+      }
+      if (j.state === "TIMEOUT") {
+        return resolveAfterSseTimeout(taskId, headers, userId, j.error);
+      }
+      return j;
+    } catch (e) {
+      lastError = e;
+      continue;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 export async function postCampaignBulkWithQueue(options: {
   headers: Record<string, string>;
   body: Record<string, unknown>;
   userId: string;
   /** Opcional: mesmo valor em reenvios evita fila duplicada (24h no servidor). */
   idempotencyKey?: string;
-  /** Chamado a cada poll quando a fila async está ativa (progress 0–100). */
+  /** Chamado quando a fila async envia progresso (0–100). */
   onProgress?: (snap: BulkTaskPollSnapshot) => void;
 }): Promise<{ ok: number; total: number; results: unknown[] }> {
   const { headers, body, userId, idempotencyKey, onProgress } = options;
@@ -62,38 +234,23 @@ export async function postCampaignBulkWithQueue(options: {
   }
 
   if (res.status !== 202) throw new Error(await res.text());
-  const { task_id } = (await res.json()) as { task_id: string };
-  const q = `user_id=${encodeURIComponent(userId)}`;
+  const accept = (await res.json()) as { task_id: string; stream_path?: string };
+  const streamPath = accept.stream_path ?? `/tasks/${accept.task_id}/events`;
 
-  for (let i = 0; i < POLL_MAX; i++) {
-    await sleep(POLL_MS);
-    const tr = await fetch(`/api/nexus/tasks/${encodeURIComponent(task_id)}?${q}`, {
-      headers: { ...auth },
-    });
-    if (!tr.ok) throw new Error(await tr.text());
-    const j = (await tr.json()) as {
-      state: string;
-      result?: { ok: number; total: number; results: unknown[] };
-      error?: string | null;
-      progress?: number | null;
-      current?: number | null;
-      total?: number | null;
-    };
-    onProgress?.({
-      state: j.state,
-      progress: typeof j.progress === "number" ? j.progress : null,
-      current: typeof j.current === "number" ? j.current : null,
-      total: typeof j.total === "number" ? j.total : null,
-    });
-    if (j.state === "SUCCESS") {
-      if (!j.result) throw new Error("Tarefa concluída sem resultado.");
-      return j.result;
-    }
-    if (j.state === "FAILURE") {
-      throw new Error(j.error || "Tarefa falhou.");
-    }
+  const j = await consumeTaskStatusSse({
+    taskId: accept.task_id,
+    streamPath,
+    headers: auth,
+    userId,
+    onProgress,
+  });
+
+  if (j.state === "SUCCESS") {
+    const r = j.result as { ok: number; total: number; results: unknown[] } | undefined;
+    if (!r) throw new Error("Tarefa concluída sem resultado.");
+    return r;
   }
-  throw new Error("Timeout a aguardar a tarefa em fila.");
+  throw new Error(j.error || "Tarefa falhou.");
 }
 
 export async function postPublishBulkWithQueue(options: {
@@ -151,46 +308,33 @@ export async function postPublishBulkWithQueue(options: {
   }
 
   if (res.status !== 202) throw new Error(await res.text());
-  const { task_id } = (await res.json()) as { task_id: string };
-  const q = `user_id=${encodeURIComponent(userId)}`;
+  const accept = (await res.json()) as { task_id: string; stream_path?: string };
+  const streamPath = accept.stream_path ?? `/tasks/${accept.task_id}/events`;
 
-  for (let i = 0; i < POLL_MAX; i++) {
-    await sleep(POLL_MS);
-    const tr = await fetch(`/api/nexus/tasks/${encodeURIComponent(task_id)}?${q}`, {
-      headers: { ...auth },
-    });
-    if (!tr.ok) throw new Error(await tr.text());
-    const j = (await tr.json()) as {
-      state: string;
-      result?: {
-        ok: number;
-        total: number;
-        results: {
-          campaign_id: number;
-          success: boolean;
-          error?: string | null;
-          marketplaces_attempted?: number;
-          marketplaces_ok?: number;
-        }[];
-      };
-      error?: string | null;
-      progress?: number | null;
-      current?: number | null;
-      total?: number | null;
-    };
-    onProgress?.({
-      state: j.state,
-      progress: typeof j.progress === "number" ? j.progress : null,
-      current: typeof j.current === "number" ? j.current : null,
-      total: typeof j.total === "number" ? j.total : null,
-    });
-    if (j.state === "SUCCESS") {
-      if (!j.result) throw new Error("Tarefa concluída sem resultado.");
-      return j.result;
-    }
-    if (j.state === "FAILURE") {
-      throw new Error(j.error || "Tarefa falhou.");
-    }
+  const j = await consumeTaskStatusSse({
+    taskId: accept.task_id,
+    streamPath,
+    headers: auth,
+    userId,
+    onProgress,
+  });
+
+  if (j.state === "SUCCESS") {
+    const r = j.result as
+      | {
+          ok: number;
+          total: number;
+          results: {
+            campaign_id: number;
+            success: boolean;
+            error?: string | null;
+            marketplaces_attempted?: number;
+            marketplaces_ok?: number;
+          }[];
+        }
+      | undefined;
+    if (!r) throw new Error("Tarefa concluída sem resultado.");
+    return r;
   }
-  throw new Error("Timeout a aguardar a tarefa em fila.");
+  throw new Error(j.error || "Tarefa falhou.");
 }

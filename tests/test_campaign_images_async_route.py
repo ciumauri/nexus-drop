@@ -43,3 +43,4 @@ def test_images_generate_async_accepted(client):
     body = r.json()
     assert body["task_id"] == "task-img-1"
     assert "/tasks/" in body["poll_path"]
+    assert body.get("stream_path", "").endswith("/events")

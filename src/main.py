@@ -1,4 +1,8 @@
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Body, Header
+import asyncio
+import json
+
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Body, Header, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Annotated, Dict, Any, List, Optional
 from datetime import datetime, timezone
@@ -382,9 +386,21 @@ class TaskAcceptedResponse(BaseModel):
     task_id: str
     status: str = "accepted"
     poll_path: str
+    stream_path: str = Field(
+        description="GET SSE (`text/event-stream`): servidor mantém ligação e envia estados — evita polling no browser.",
+    )
     reused: bool = Field(
         default=False,
         description="True se este task_id já existia (Idempotency-Key ou dedup por corpo recente).",
+    )
+
+
+def _task_accepted(task_id: str, *, reused: bool = False) -> TaskAcceptedResponse:
+    return TaskAcceptedResponse(
+        task_id=task_id,
+        poll_path=f"/tasks/{task_id}",
+        stream_path=f"/tasks/{task_id}/events",
+        reused=reused,
     )
 
 
@@ -421,6 +437,66 @@ def _celery_task_progress_fields(ar: AsyncResult) -> tuple[Optional[int], Option
     c_int = int(cur) if isinstance(cur, (int, float)) else None
     t_int = int(tot) if isinstance(tot, (int, float)) else None
     return p_int, c_int, t_int
+
+
+def _task_status_snapshot_dict(task_id: str, ar: AsyncResult) -> Dict[str, Any]:
+    """Payload alinhado com TaskStatusResponse (poll + eventos SSE)."""
+    st = ar.state
+    prog, cur, tot = _celery_task_progress_fields(ar)
+    if st == "SUCCESS":
+        res = ar.result
+        payload: Optional[Dict[str, Any]] = None
+        if isinstance(res, dict):
+            payload = res
+        elif res is not None:
+            payload = {"detail": str(res)}
+        t_done = tot
+        if isinstance(res, dict) and isinstance(res.get("total"), int):
+            t_done = int(res["total"])
+        return {
+            "task_id": task_id,
+            "state": st,
+            "result": payload,
+            "progress": 100,
+            "current": t_done,
+            "total": t_done,
+        }
+    if st == "FAILURE":
+        err_msg: Optional[str] = None
+        try:
+            err_msg = str(ar.result) if ar.result is not None else None
+        except Exception:
+            err_msg = "Tarefa falhou"
+        if err_msg and len(err_msg) > 2000:
+            err_msg = err_msg[:2000] + "…"
+        return {
+            "task_id": task_id,
+            "state": st,
+            "error": err_msg,
+            "progress": prog,
+            "current": cur,
+            "total": tot,
+        }
+    return {
+        "task_id": task_id,
+        "state": st,
+        "progress": prog,
+        "current": cur,
+        "total": tot,
+    }
+
+
+def _task_status_sse_max_seconds() -> int:
+    raw = os.environ.get("NEXUS_TASK_SSE_MAX_SEC", "2700")
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 2700
+    if n < 60:
+        return 60
+    if n > 7200:
+        return 7200
+    return n
 
 
 # Orquestrador e marketplaces (lazy singleton em nexus_runtime.py; partilhado com Celery)
@@ -929,7 +1005,7 @@ def campaign_bulk_async(
         Header(alias="Idempotency-Key", convert_underscores=False),
     ] = None,
 ):
-    """Enfileira geração em lote no Celery. Requer Redis + worker. Estado: GET /tasks/{task_id}."""
+    """Enfileira geração em lote no Celery. Requer Redis + worker. Estado: GET /tasks/{task_id} ou SSE GET /tasks/{task_id}/events."""
     uid = resolve_user_id_optional_jwt(authorization, request.user_id)
     idem = normalize_idempotency_key(idempotency_key)
     fp = campaign_bulk_fingerprint(
@@ -946,11 +1022,7 @@ def campaign_bulk_async(
     )
     if existing:
         task_owner_set(existing, uid)
-        return TaskAcceptedResponse(
-            task_id=existing,
-            poll_path=f"/tasks/{existing}",
-            reused=True,
-        )
+        return _task_accepted(existing, reused=True)
     ar = campaign_bulk_task.delay(
         user_id=uid,
         product_ids=list(request.product_ids),
@@ -969,10 +1041,7 @@ def campaign_bulk_async(
         idempotency_key=idem,
         body_fingerprint=fp,
     )
-    return TaskAcceptedResponse(
-        task_id=ar.id,
-        poll_path=f"/tasks/{ar.id}",
-    )
+    return _task_accepted(ar.id)
 
 
 @app.get("/tasks/{task_id}", response_model=TaskStatusResponse)
@@ -987,48 +1056,69 @@ def get_task_status(
     if owner is None or owner != uid:
         raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
     ar = AsyncResult(task_id, app=celery_worker_app)
-    st = ar.state
-    prog, cur, tot = _celery_task_progress_fields(ar)
-    if st == "SUCCESS":
-        res = ar.result
-        payload: Optional[Dict[str, Any]] = None
-        if isinstance(res, dict):
-            payload = res
-        elif res is not None:
-            payload = {"detail": str(res)}
-        t_done = tot
-        if isinstance(res, dict) and isinstance(res.get("total"), int):
-            t_done = int(res["total"])
-        return TaskStatusResponse(
-            task_id=task_id,
-            state=st,
-            result=payload,
-            progress=100,
-            current=t_done,
-            total=t_done,
-        )
-    if st == "FAILURE":
-        err_msg: Optional[str] = None
-        try:
-            err_msg = str(ar.result) if ar.result is not None else None
-        except Exception:
-            err_msg = "Tarefa falhou"
-        if err_msg and len(err_msg) > 2000:
-            err_msg = err_msg[:2000] + "…"
-        return TaskStatusResponse(
-            task_id=task_id,
-            state=st,
-            error=err_msg,
-            progress=prog,
-            current=cur,
-            total=tot,
-        )
-    return TaskStatusResponse(
-        task_id=task_id,
-        state=st,
-        progress=prog,
-        current=cur,
-        total=tot,
+    snap = _task_status_snapshot_dict(task_id, ar)
+    return TaskStatusResponse.model_validate(snap)
+
+
+@app.get("/tasks/{task_id}/events")
+async def stream_task_events(
+    request: Request,
+    task_id: str,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """SSE (`text/event-stream`): o servidor observa Celery e envia JSON por evento — sem polling no cliente.
+
+    Se o cliente fechar a ligação, deixamos de agendar novos `to_thread`; uma leitura já em curso pode terminar
+    (consulta Redis/Celery breve), mas não há loop infinito após disconnect.
+    """
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    owner = task_owner_get(task_id)
+    if owner is None or owner != uid:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+
+    max_sec = _task_status_sse_max_seconds()
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+
+    async def event_gen():
+        delay = 0.5
+        max_delay = 5.0
+        while True:
+            if await request.is_disconnected():
+                return
+            if loop.time() - started > max_sec:
+                to = {
+                    "task_id": task_id,
+                    "state": "TIMEOUT",
+                    "error": (
+                        "Tempo máximo da ligação SSE ultrapassado; a tarefa pode continuar em segundo plano "
+                        "(vê o feed no dashboard ou GET /tasks/{id})."
+                    ),
+                }
+                yield f"data: {json.dumps(to, ensure_ascii=False)}\n\n"
+                return
+
+            def _snap() -> Dict[str, Any]:
+                ar = AsyncResult(task_id, app=celery_worker_app)
+                return _task_status_snapshot_dict(task_id, ar)
+
+            snap = await asyncio.to_thread(_snap)
+            yield f"data: {json.dumps(snap, ensure_ascii=False)}\n\n"
+            st = snap.get("state")
+            if st in ("SUCCESS", "FAILURE"):
+                return
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.25, max_delay)
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -1137,7 +1227,7 @@ def generate_campaign_images_async(
     authorization: Annotated[Optional[str], Header()] = None,
     user_id: Optional[str] = None,
 ):
-    """Enfileira geração DALL·E (vários gatilhos podem demorar). Poll: `GET /tasks/{task_id}`."""
+    """Enfileira geração DALL·E (vários gatilhos podem demorar). Estado: GET /tasks/{task_id} ou SSE GET /tasks/{task_id}/events."""
     uid = resolve_user_id_optional_jwt(authorization, user_id)
     if not is_openai_image_configured():
         raise HTTPException(
@@ -1151,10 +1241,7 @@ def generate_campaign_images_async(
             status_code=503,
             detail="Fila indisponível (REDIS_URL ou Redis). Use POST síncrono.",
         )
-    return TaskAcceptedResponse(
-        task_id=ar.id,
-        poll_path=f"/tasks/{ar.id}",
-    )
+    return _task_accepted(ar.id)
 
 
 @app.patch("/campaign/by-id/{campaign_id}", response_model=CampaignResponse)
@@ -1365,7 +1452,7 @@ def publish_campaign_bulk_async(
         Header(alias="Idempotency-Key", convert_underscores=False),
     ] = None,
 ):
-    """Enfileira publicação em lote no Celery. Poll GET /tasks/{task_id}."""
+    """Enfileira publicação em lote no Celery. Estado: GET /tasks/{task_id} ou SSE GET /tasks/{task_id}/events."""
     uid = resolve_user_id_optional_jwt(authorization, request.user_id)
     cids = list(dict.fromkeys(request.campaign_ids))
     idem = normalize_idempotency_key(idempotency_key)
@@ -1378,11 +1465,7 @@ def publish_campaign_bulk_async(
     )
     if existing:
         task_owner_set(existing, uid)
-        return TaskAcceptedResponse(
-            task_id=existing,
-            poll_path=f"/tasks/{existing}",
-            reused=True,
-        )
+        return _task_accepted(existing, reused=True)
     ar = publish_bulk_task.delay(
         user_id=uid,
         campaign_ids=cids,
@@ -1400,10 +1483,7 @@ def publish_campaign_bulk_async(
         idempotency_key=idem,
         body_fingerprint=fp,
     )
-    return TaskAcceptedResponse(
-        task_id=ar.id,
-        poll_path=f"/tasks/{ar.id}",
-    )
+    return _task_accepted(ar.id)
 
 
 @app.get("/product/list")
