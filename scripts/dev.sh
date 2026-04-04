@@ -22,7 +22,7 @@ API_PORT="${API_HOST_PORT:-9000}"
 WEB_URL="${NEXUS_BANNER_WEB_URL:-http://localhost:${WEB_PORT}}"
 API_URL="${NEXUS_BANNER_API_URL:-http://localhost:${API_PORT}}"
 
-echo "🚀 Starting Nexus Drop Development Environment..."
+echo "🚀 Starting Nexus Drop Development Environment (stack em Docker: API, web, Redis, worker, beat)…"
 
 if [ ! -f .env ]; then
   echo "⚠️  .env file not found. Creating from template..."
