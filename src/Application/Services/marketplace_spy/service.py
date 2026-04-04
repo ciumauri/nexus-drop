@@ -8,23 +8,19 @@ Nenhuma alteração obrigatória neste ficheiro nem no task Celery.
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Dict, List
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
 from src.Application.Services.marketplace_spy.registry import iter_enabled_marketplace_spies
+from src.Infrastructure.Config.runtime_settings import get_runtime_float, get_runtime_int
 
 logger = logging.getLogger(__name__)
 
 
 def _max_stub_persists_per_tick() -> int:
-    raw = (os.getenv("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK") or "1").strip()
-    try:
-        n = int(raw)
-        return max(0, min(50, n))
-    except ValueError:
-        return 1
+    n = get_runtime_int("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK", 1)
+    return max(0, min(50, n))
 
 
 def run_marketplace_spy_tick() -> Dict[str, Any]:
@@ -60,7 +56,7 @@ def run_marketplace_spy_tick() -> Dict[str, Any]:
             source=f"spy_stub_{c.channel_id}",
             name=name,
             external_url=c.listing_url or f"https://stub.nexus-drop.invalid/{c.channel_id}",
-            cost_usd=float(os.getenv("NEXUS_SPY_STUB_COST_USD") or "9.99"),
+            cost_usd=get_runtime_float("NEXUS_SPY_STUB_COST_USD", 9.99),
         )
         persist_results.append({"channel_id": c.channel_id, **pr})
         persisted += 1

@@ -8,6 +8,8 @@ from celery import Celery
 from celery.schedules import crontab
 from dotenv import load_dotenv
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool
+
 load_dotenv()
 
 _redis = (os.getenv("REDIS_URL") or "redis://localhost:6379/0").strip()
@@ -20,33 +22,10 @@ app = Celery(
 
 _prefetch = int(os.getenv("CELERY_WORKER_PREFETCH_MULTIPLIER", "1"))
 
-_beat_disabled = os.getenv("NEXUS_CELERY_BEAT_SCHEDULE_DISABLED", "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
-# AM-2 stub: agenda diária por defeito (sem rede). Opt-out: NEXUS_MINING_ALIEXPRESS_DISABLED=1
-_mining_ali_disabled = os.getenv("NEXUS_MINING_ALIEXPRESS_DISABLED", "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
-# AM-3 stub: idem Shopee. Opt-out: NEXUS_MINING_SHOPEE_DISABLED=1
-_mining_shopee_disabled = os.getenv("NEXUS_MINING_SHOPEE_DISABLED", "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
-_quote_refresh_enabled = os.getenv("NEXUS_SH_QUOTE_REFRESH_ENABLED", "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
-_quote_refresh_disabled = os.getenv("NEXUS_SH_QUOTE_REFRESH_DISABLED", "").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-)
+_beat_disabled = get_runtime_bool("NEXUS_CELERY_BEAT_SCHEDULE_DISABLED", default=False)
+# Tarefas periódicas ficam sempre na agenda quando o Beat está ligado; cada task
+# verifica flags em runtime_settings (DB) no início — assim alterações na UI
+# aplicam-se sem reconfigurar o schedule em memória.
 _beat_schedule = {}
 if not _beat_disabled:
     _beat_schedule = {
@@ -54,22 +33,19 @@ if not _beat_disabled:
             "task": "nexus.beat_tick",
             "schedule": crontab(minute=0),
         },
-    }
-    if not _mining_ali_disabled:
-        _beat_schedule["nexus-mining-aliexpress-daily"] = {
+        "nexus-mining-aliexpress-daily": {
             "task": "nexus.mining_aliexpress_tick",
             "schedule": crontab(hour=4, minute=0),
-        }
-    if not _mining_shopee_disabled:
-        _beat_schedule["nexus-mining-shopee-daily"] = {
+        },
+        "nexus-mining-shopee-daily": {
             "task": "nexus.mining_shopee_tick",
             "schedule": crontab(hour=5, minute=0),
-        }
-    if _quote_refresh_enabled and not _quote_refresh_disabled:
-        _beat_schedule["nexus-sh-quote-refresh"] = {
+        },
+        "nexus-sh-quote-refresh": {
             "task": "nexus.sh_quote_refresh_tick",
             "schedule": crontab(minute=25, hour="*/2"),
-        }
+        },
+    }
 
 app.conf.update(
     task_serializer="json",

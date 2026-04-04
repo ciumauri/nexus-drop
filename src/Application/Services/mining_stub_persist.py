@@ -3,33 +3,30 @@
 from __future__ import annotations
 
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+
+from src.Infrastructure.Config.runtime_settings import (
+    get_runtime_bool,
+    get_runtime_float,
+    get_runtime_str,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def _persist_enabled() -> bool:
-    return os.getenv("NEXUS_MINING_STUB_PERSIST", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    return get_runtime_bool("NEXUS_MINING_STUB_PERSIST", default=False)
 
 
 def _stub_user_id() -> Optional[str]:
-    uid = (os.getenv("NEXUS_MINING_STUB_USER_ID") or "").strip()
+    uid = get_runtime_str("NEXUS_MINING_STUB_USER_ID", "").strip()
     return uid or None
 
 
 def _dedup_hours() -> float:
-    raw = (os.getenv("NEXUS_MINING_STUB_DEDUP_HOURS") or "20").strip()
-    try:
-        h = float(raw)
-        return max(0.5, min(168.0, h))
-    except ValueError:
-        return 20.0
+    h = get_runtime_float("NEXUS_MINING_STUB_DEDUP_HOURS", 20.0)
+    return max(0.5, min(168.0, h))
 
 
 def try_persist_stub_mined_product(

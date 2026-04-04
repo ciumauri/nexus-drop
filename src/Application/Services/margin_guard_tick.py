@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Dict
+
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool
 
 logger = logging.getLogger(__name__)
 
@@ -15,11 +16,7 @@ def run_margin_guard_tick() -> Dict[str, Any]:
     Com lock já detido por outro worker: devolve skipped.
     Opt-out: NEXUS_MARGIN_GUARD_DISABLED=1.
     """
-    disabled = os.getenv("NEXUS_MARGIN_GUARD_DISABLED", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    disabled = get_runtime_bool("NEXUS_MARGIN_GUARD_DISABLED", default=False)
     if disabled:
         return {
             "status": "disabled",

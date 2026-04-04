@@ -9,11 +9,19 @@ from typing import List, Optional
 
 import redis
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_int
+
 _PREFIX_IDEMP = "nexus:idemp:"
 _PREFIX_FP = "nexus:bulk_fp:"
-_IDEMP_TTL = int(os.getenv("NEXUS_IDEMPOTENCY_TTL", "86400"))
-_FP_TTL = int(os.getenv("NEXUS_BULK_FINGERPRINT_TTL", "600"))
 _KEY_MAX_LEN = 128
+
+
+def _idempotency_ttl() -> int:
+    return max(60, get_runtime_int("NEXUS_IDEMPOTENCY_TTL", 86400))
+
+
+def _fingerprint_ttl() -> int:
+    return max(30, get_runtime_int("NEXUS_BULK_FINGERPRINT_TTL", 600))
 
 
 def _client() -> Optional[redis.Redis]:
@@ -113,7 +121,7 @@ def store_bulk_task_mapping(
     r = _client()
     if r is None:
         return
-    ttl = _IDEMP_TTL if idempotency_key else _FP_TTL
+    ttl = _idempotency_ttl() if idempotency_key else _fingerprint_ttl()
     if idempotency_key:
         k = f"{_PREFIX_IDEMP}{kind}:{user_id}:{_idem_key_hash(idempotency_key)}"
     else:

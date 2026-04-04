@@ -20,6 +20,7 @@ create table if not exists public.profiles (
   email text unique,
   biz_name text,
   plan_tier text default 'free' check (plan_tier in ('free', 'pro', 'ultra')),
+  is_platform_admin boolean not null default false,
   created_at timestamptz default now()
 );
 
@@ -33,6 +34,9 @@ create table if not exists public.integrations (
   updated_at timestamptz default now(),
   unique (user_id, platform)
 );
+
+alter table public.profiles
+  add column if not exists is_platform_admin boolean not null default false;
 
 alter table public.profiles enable row level security;
 alter table public.integrations enable row level security;

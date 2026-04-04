@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections import defaultdict
+
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool
 from typing import Any, Dict, List
 
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
@@ -17,11 +18,7 @@ def maybe_log_thin_margin_events(preview: Dict[str, Any]) -> Dict[str, Any]:
     Só corre com `NEXUS_THIN_MARGIN_ACTIVITY_LOG=1` e Supabase configurado.
     Um evento `warning` por utilizador (campanhas com below_threshold no preview).
     """
-    enabled = os.getenv("NEXUS_THIN_MARGIN_ACTIVITY_LOG", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    enabled = get_runtime_bool("NEXUS_THIN_MARGIN_ACTIVITY_LOG", default=False)
     if not enabled:
         return {"activity_log": "off"}
 
@@ -83,9 +80,7 @@ def maybe_log_sh_user_snapshot_stored(
     AL-4 — após gravar Redis `sh_user_margin_snapshot`, opcionalmente regista info no feed.
     `NEXUS_SH_USER_MARGIN_SNAPSHOT_ACTIVITY_LOG=1`
     """
-    enabled = os.getenv(
-        "NEXUS_SH_USER_MARGIN_SNAPSHOT_ACTIVITY_LOG", ""
-    ).strip().lower() in ("1", "true", "yes")
+    enabled = get_runtime_bool("NEXUS_SH_USER_MARGIN_SNAPSHOT_ACTIVITY_LOG", default=False)
     if not enabled:
         return {"snapshot_activity": "off"}
     if not summaries:

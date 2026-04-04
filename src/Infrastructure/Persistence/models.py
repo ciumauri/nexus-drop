@@ -133,3 +133,13 @@ class ApiKey(Base):
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class SystemRuntimeSetting(Base):
+    """Chave/valor editável por admin da plataforma (fallback: env)."""
+
+    __tablename__ = "system_runtime_settings"
+
+    key = Column(String(128), primary_key=True, index=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

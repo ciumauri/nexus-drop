@@ -16,6 +16,7 @@ from src.Application.Services.shopee_mining_stub import run_shopee_mining_scan_s
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
 from src.Application.Services.campaign_images_job import run_campaign_images_job
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool
 from src.Infrastructure.celery_app import app as celery_app
 from src.Infrastructure.sh_user_margin_snapshot import (
     store_user_margin_snapshots_from_tick,
@@ -170,23 +171,43 @@ def beat_tick() -> Dict[str, Any]:
 @celery_app.task(name="nexus.mining_aliexpress_tick")
 def mining_aliexpress_tick() -> Dict[str, Any]:
     """AM-2: scan AliExpress (stub até haver API/scraper e persistência)."""
+    if get_runtime_bool("NEXUS_MINING_ALIEXPRESS_DISABLED", default=False):
+        return {"ok": True, "task": "nexus.mining_aliexpress_tick", "skipped": True, "reason": "disabled"}
     return run_aliexpress_mining_scan_stub()
 
 
 @celery_app.task(name="nexus.mining_shopee_tick")
 def mining_shopee_tick() -> Dict[str, Any]:
     """AM-3: radar multi-marketplace (registry `marketplace_spy`; nome da task mantido por compat)."""
+    if get_runtime_bool("NEXUS_MINING_SHOPEE_DISABLED", default=False):
+        return {"ok": True, "task": "nexus.mining_shopee_tick", "skipped": True, "reason": "disabled"}
     return run_shopee_mining_scan_stub()
 
 
 @celery_app.task(name="nexus.mining_marketplace_spy_tick")
 def mining_marketplace_spy_tick() -> Dict[str, Any]:
     """Alias explícito do mesmo orquestrador multi-canal."""
+    if get_runtime_bool("NEXUS_MINING_SHOPEE_DISABLED", default=False):
+        return {
+            "ok": True,
+            "task": "nexus.mining_marketplace_spy_tick",
+            "skipped": True,
+            "reason": "disabled",
+        }
     return run_shopee_mining_scan_stub()
 
 
 @celery_app.task(name="nexus.sh_quote_refresh_tick")
 def sh_quote_refresh_tick() -> Dict[str, Any]:
     """SH-2: preencher Redis quote cache (HTTP opt-in) para URLs de campanhas publicadas."""
+    enabled = get_runtime_bool("NEXUS_SH_QUOTE_REFRESH_ENABLED", default=False)
+    disabled = get_runtime_bool("NEXUS_SH_QUOTE_REFRESH_DISABLED", default=False)
+    if not enabled or disabled:
+        return {
+            "ok": True,
+            "task": "nexus.sh_quote_refresh_tick",
+            "skipped": True,
+            "reason": "disabled_or_not_enabled",
+        }
     _log.info("nexus.sh_quote_refresh_tick")
     return run_sh_quote_refresh_tick()

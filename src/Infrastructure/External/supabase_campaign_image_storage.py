@@ -15,6 +15,8 @@ from urllib.parse import quote
 
 import httpx
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_str
+
 logger = logging.getLogger(__name__)
 
 
@@ -30,13 +32,13 @@ def is_campaign_image_storage_configured() -> bool:
     base, key = _base_and_key()
     if not base or not key:
         return False
-    if (os.getenv("NEXUS_IMAGE_STORAGE_UPLOAD") or "").strip() != "1":
+    if not get_runtime_bool("NEXUS_IMAGE_STORAGE_UPLOAD", default=False):
         return False
     return bool(default_bucket())
 
 
 def default_bucket() -> str:
-    v = (os.getenv("NEXUS_IMAGE_STORAGE_BUCKET") or "nexus-campaign-images").strip()
+    v = get_runtime_str("NEXUS_IMAGE_STORAGE_BUCKET", "nexus-campaign-images").strip()
     return v if v else "nexus-campaign-images"
 
 

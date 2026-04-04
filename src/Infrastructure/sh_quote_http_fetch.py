@@ -7,12 +7,13 @@ Desligado por defeito (NEXUS_SH_QUOTE_HTTP_ENABLED).
 from __future__ import annotations
 
 import logging
-import os
 import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 import httpx
+
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_int, get_runtime_str
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ _DEFAULT_UA = (
 
 
 def _allowed_hosts() -> List[str]:
-    raw = (os.getenv("NEXUS_SH_QUOTE_HTTP_ALLOW_HOSTS") or "").strip()
+    raw = get_runtime_str("NEXUS_SH_QUOTE_HTTP_ALLOW_HOSTS", "").strip()
     if raw:
         return [h.strip().lower() for h in raw.split(",") if h.strip()]
     return [
@@ -77,7 +78,7 @@ def fetch_listing_html(url: str, *, timeout_sec: float) -> Optional[str]:
     if not url_allowed_for_fetch(url):
         logger.info("sh_quote_http: URL nao permitida — %s", url[:80])
         return None
-    ua = (os.getenv("NEXUS_SH_QUOTE_HTTP_USER_AGENT") or _DEFAULT_UA).strip() or _DEFAULT_UA
+    ua = get_runtime_str("NEXUS_SH_QUOTE_HTTP_USER_AGENT", "").strip() or _DEFAULT_UA
     try:
         with httpx.Client(timeout=timeout_sec, follow_redirects=True) as client:
             r = client.get(url, headers={"User-Agent": ua, "Accept-Language": "en-US,en;q=0.9"})
@@ -91,13 +92,9 @@ def fetch_listing_html(url: str, *, timeout_sec: float) -> Optional[str]:
 
 
 def fetch_price_usd_for_url(url: str) -> Dict[str, Any]:
-    if not (os.getenv("NEXUS_SH_QUOTE_HTTP_ENABLED", "").strip().lower() in ("1", "true", "yes")):
+    if not get_runtime_bool("NEXUS_SH_QUOTE_HTTP_ENABLED", default=False):
         return {"ok": False, "reason": "http_disabled"}
-    t_raw = (os.getenv("NEXUS_SH_QUOTE_HTTP_TIMEOUT_SEC") or "12").strip()
-    try:
-        timeout = max(3.0, min(45.0, float(t_raw)))
-    except ValueError:
-        timeout = 12.0
+    timeout = max(3.0, min(45.0, float(get_runtime_int("NEXUS_SH_QUOTE_HTTP_TIMEOUT_SEC", 12))))
     html = fetch_listing_html(url, timeout_sec=timeout)
     if not html:
         return {"ok": False, "reason": "no_html"}

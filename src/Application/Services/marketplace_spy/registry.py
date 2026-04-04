@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 from typing import Dict, Iterable, List, Optional, Set
 
 from src.Application.Services.marketplace_spy.protocol import MarketplaceSpyProvider
+from src.Infrastructure.Config.runtime_settings import get_runtime_str
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ def _parse_channel_filter(raw: str) -> Set[str]:
 
 
 def iter_enabled_marketplace_spies() -> Iterable[MarketplaceSpyProvider]:
-    raw = (os.getenv("NEXUS_MARKETPLACE_SPY_CHANNELS") or "").strip().lower()
+    raw = get_runtime_str("NEXUS_MARKETPLACE_SPY_CHANNELS", "all").strip().lower()
     if not raw or raw == "all":
         wanted: Optional[Set[str]] = None
     else:

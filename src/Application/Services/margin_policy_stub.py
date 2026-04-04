@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Dict
+
+from src.Infrastructure.Config.runtime_settings import get_runtime_float
 
 logger = logging.getLogger(__name__)
 
@@ -13,15 +14,8 @@ _DEFAULT_ALERT_PCT = 15.0
 
 def margin_alert_threshold_pct() -> float:
     """Margem mínima desejada (%). Campanhas com margem implícita abaixo contam como candidatas a alerta."""
-    raw = (os.getenv("NEXUS_MARGIN_ALERT_PCT") or "").strip()
-    if not raw:
-        return _DEFAULT_ALERT_PCT
-    try:
-        v = float(raw)
-        return max(0.0, min(99.0, v))
-    except ValueError:
-        logger.warning("NEXUS_MARGIN_ALERT_PCT inválido — a usar %.1f", _DEFAULT_ALERT_PCT)
-        return _DEFAULT_ALERT_PCT
+    v = get_runtime_float("NEXUS_MARGIN_ALERT_PCT", _DEFAULT_ALERT_PCT)
+    return max(0.0, min(99.0, v))
 
 
 def run_margin_policy_check_stub(

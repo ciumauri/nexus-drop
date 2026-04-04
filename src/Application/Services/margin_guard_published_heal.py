@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -16,45 +15,33 @@ from src.Infrastructure.External.aliexpress_supply_client import (
 )
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Infrastructure.Persistence.database import SessionLocal
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_float, get_runtime_int
 from src.Infrastructure.Persistence.models import Campaign, Product, Publication
 
 logger = logging.getLogger(__name__)
 
 
-def _truthy(name: str) -> bool:
-    return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes")
-
-
 def published_heal_enabled() -> bool:
-    return _truthy("NEXUS_MARGIN_GUARD_PUBLISHED_HEAL")
+    return get_runtime_bool("NEXUS_MARGIN_GUARD_PUBLISHED_HEAL", default=False)
 
 
 def auto_repricing_enabled() -> bool:
-    return _truthy("NEXUS_MARGIN_GUARD_AUTO_REPRICE")
+    return get_runtime_bool("NEXUS_MARGIN_GUARD_AUTO_REPRICE", default=False)
 
 
 def heal_max_campaigns() -> int:
-    raw = (os.getenv("NEXUS_MARGIN_GUARD_HEAL_MAX_CAMPAIGNS") or "20").strip()
-    try:
-        return max(1, min(100, int(raw)))
-    except ValueError:
-        return 20
+    n = get_runtime_int("NEXUS_MARGIN_GUARD_HEAL_MAX_CAMPAIGNS", 20)
+    return max(1, min(100, n))
 
 
 def heal_max_actions() -> int:
-    raw = (os.getenv("NEXUS_MARGIN_GUARD_HEAL_MAX_ACTIONS") or "10").strip()
-    try:
-        return max(1, min(50, int(raw)))
-    except ValueError:
-        return 10
+    n = get_runtime_int("NEXUS_MARGIN_GUARD_HEAL_MAX_ACTIONS", 10)
+    return max(1, min(50, n))
 
 
 def heal_buffer_pct() -> float:
-    raw = (os.getenv("NEXUS_MARGIN_HEAL_BUFFER_PCT") or "2").strip()
-    try:
-        return max(0.0, min(20.0, float(raw)))
-    except ValueError:
-        return 2.0
+    v = get_runtime_float("NEXUS_MARGIN_HEAL_BUFFER_PCT", 2.0)
+    return max(0.0, min(20.0, v))
 
 
 def _supplier_url(product: Product) -> str:

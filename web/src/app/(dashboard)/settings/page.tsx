@@ -1,5 +1,6 @@
 "use client";
 
+/* eslint-disable react-hooks/set-state-in-effect -- sessão Supabase e pedidos derivados no cliente */
 import { useCallback, useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,9 +11,12 @@ import {
   type IntegrationRow,
   type TenantIntegrationsPayload,
 } from "@/components/nexus/integration-channel-panel";
+import { RuntimeAdminPanel } from "@/components/nexus/runtime-admin-panel";
 
 export default function SettingsPage() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [adminChecked, setAdminChecked] = useState(false);
   const [remoteAvailable, setRemoteAvailable] = useState(true);
   const [integrations, setIntegrations] = useState<IntegrationRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,6 +49,31 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    if (!userId) {
+      setIsPlatformAdmin(false);
+      setAdminChecked(true);
+      return;
+    }
+    let cancelled = false;
+    setAdminChecked(false);
+    void (async () => {
+      const auth = await getNexusAuthHeaders();
+      const res = await fetch("/api/nexus/tenant/admin/status", { headers: { ...auth } });
+      if (cancelled) return;
+      if (res.ok) {
+        const j = (await res.json()) as { is_platform_admin?: boolean };
+        setIsPlatformAdmin(Boolean(j.is_platform_admin));
+      } else {
+        setIsPlatformAdmin(false);
+      }
+      setAdminChecked(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  useEffect(() => {
     if (userId === undefined) return;
     if (userId === null) {
       setIntegrations([]);
@@ -60,12 +89,12 @@ export default function SettingsPage() {
   const showSkeleton = userId && integrations === null && !loadError;
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-4xl">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Integrações</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Definições</h1>
         <p className="text-sm text-muted-foreground">
-          Mercado Livre, Amazon e Shopee — persistência na tabela Supabase{" "}
-          <code className="text-xs bg-muted px-1 rounded">integrations</code> (service role só na API).
+          Integrações por canal e, para administradores, configuração operacional do sistema (sem substituir
+          segredos no <code className="text-xs bg-muted px-1 rounded">.env</code>).
         </p>
       </div>
 
@@ -88,13 +117,25 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      {userId && integrations ? (
-        <Tabs defaultValue="meli">
-          <TabsList>
-            <TabsTrigger value="meli">Mercado Livre</TabsTrigger>
-            <TabsTrigger value="amazon">Amazon</TabsTrigger>
-            <TabsTrigger value="shopee">Shopee</TabsTrigger>
+      {userId && integrations !== null ? (
+        <Tabs defaultValue="integrations">
+          <TabsList className="flex flex-wrap h-auto gap-1">
+            <TabsTrigger value="integrations">Integrações</TabsTrigger>
+            {adminChecked && isPlatformAdmin ? (
+              <TabsTrigger value="admin">Administração do sistema</TabsTrigger>
+            ) : null}
           </TabsList>
+          <TabsContent value="integrations" className="mt-4 space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Mercado Livre, Amazon e Shopee — tabela Supabase{" "}
+              <code className="text-xs bg-muted px-1 rounded">integrations</code>.
+            </p>
+            <Tabs defaultValue="meli">
+              <TabsList>
+                <TabsTrigger value="meli">Mercado Livre</TabsTrigger>
+                <TabsTrigger value="amazon">Amazon</TabsTrigger>
+                <TabsTrigger value="shopee">Shopee</TabsTrigger>
+              </TabsList>
           <TabsContent value="meli" className="mt-4">
             <IntegrationChannelPanel
               name="Mercado Livre"
@@ -128,6 +169,13 @@ export default function SettingsPage() {
               onAfterSave={loadIntegrations}
             />
           </TabsContent>
+            </Tabs>
+          </TabsContent>
+          {adminChecked && isPlatformAdmin ? (
+            <TabsContent value="admin" className="mt-4">
+              <RuntimeAdminPanel userId={userId} />
+            </TabsContent>
+          ) : null}
         </Tabs>
       ) : null}
     </div>

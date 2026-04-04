@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any, Dict, List, Set
 
 from sqlalchemy import case, func, or_
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_int
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Infrastructure.Persistence.database import SessionLocal
 from src.Infrastructure.Persistence.models import Campaign, Product
@@ -24,19 +24,18 @@ logger = logging.getLogger(__name__)
 
 
 def quote_refresh_enabled() -> bool:
-    return (os.getenv("NEXUS_SH_QUOTE_REFRESH_ENABLED", "").strip().lower() in ("1", "true", "yes"))
+    if get_runtime_bool("NEXUS_SH_QUOTE_REFRESH_DISABLED", default=False):
+        return False
+    return get_runtime_bool("NEXUS_SH_QUOTE_REFRESH_ENABLED", default=False)
 
 
 def quote_refresh_max_urls() -> int:
-    raw = (os.getenv("NEXUS_SH_QUOTE_REFRESH_MAX_URLS") or "12").strip()
-    try:
-        return max(1, min(80, int(raw)))
-    except ValueError:
-        return 12
+    n = get_runtime_int("NEXUS_SH_QUOTE_REFRESH_MAX_URLS", 12)
+    return max(1, min(80, n))
 
 
 def sh_quote_activity_log_enabled() -> bool:
-    return (os.getenv("NEXUS_SH_QUOTE_ACTIVITY_LOG", "").strip().lower() in ("1", "true", "yes"))
+    return get_runtime_bool("NEXUS_SH_QUOTE_ACTIVITY_LOG", default=False)
 
 
 def _supplier_url(product: Product) -> str:

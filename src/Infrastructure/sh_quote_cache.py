@@ -10,10 +10,15 @@ from typing import Any, Dict, Optional
 
 import redis
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_int
+
 logger = logging.getLogger(__name__)
 
 _PREFIX = "nexus:sh:quote:"
-_DEFAULT_TTL = int(os.getenv("NEXUS_SH_QUOTE_CACHE_TTL_SEC", "3600"))
+
+
+def _default_ttl() -> int:
+    return max(30, get_runtime_int("NEXUS_SH_QUOTE_CACHE_TTL_SEC", 3600))
 
 
 def _client() -> Optional[redis.Redis]:
@@ -56,7 +61,7 @@ def quote_cache_set_json(
     r = _client()
     if r is None:
         return False
-    ttl = ttl_sec if ttl_sec is not None else _DEFAULT_TTL
+    ttl = ttl_sec if ttl_sec is not None else _default_ttl()
     ttl = max(30, min(int(ttl), 86400 * 7))
     try:
         payload = json.dumps(data, separators=(",", ":"))

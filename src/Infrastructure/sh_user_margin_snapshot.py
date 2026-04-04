@@ -6,6 +6,8 @@ import json
 import logging
 import os
 from collections import defaultdict
+
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_int
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -14,7 +16,10 @@ import redis
 logger = logging.getLogger(__name__)
 
 _KEY_PREFIX = "nexus:sh:user_margin:"
-_DEFAULT_TTL = int(os.getenv("NEXUS_SH_USER_MARGIN_SNAPSHOT_TTL_SEC", "7200"))
+
+
+def _snapshot_ttl_sec() -> int:
+    return max(60, get_runtime_int("NEXUS_SH_USER_MARGIN_SNAPSHOT_TTL_SEC", 7200))
 
 
 def _client() -> Optional[redis.Redis]:
@@ -31,11 +36,7 @@ def store_user_margin_snapshots_from_tick(
     Grava um JSON por `campaign_user_id` presente no preview (último tick com status stub).
     Opt-out: NEXUS_SH_USER_MARGIN_SNAPSHOT_DISABLED=1
     """
-    if os.getenv("NEXUS_SH_USER_MARGIN_SNAPSHOT_DISABLED", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    ):
+    if get_runtime_bool("NEXUS_SH_USER_MARGIN_SNAPSHOT_DISABLED", default=False):
         return []
     if margin_guard.get("status") != "stub":
         return []
@@ -64,7 +65,7 @@ def store_user_margin_snapshots_from_tick(
             }
         )
 
-    ttl = max(300, min(int(_DEFAULT_TTL), 86400))
+    ttl = max(300, min(int(_snapshot_ttl_sec()), 86400))
     mp = margin_guard.get("margin_policy") or {}
     now = datetime.now(timezone.utc).isoformat()
     written: List[Dict[str, Any]] = []

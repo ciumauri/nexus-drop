@@ -328,6 +328,36 @@ class IntegrationPutResponse(BaseModel):
     platform: str
 
 
+class AdminPlatformStatusResponse(BaseModel):
+    is_platform_admin: bool
+
+
+class RuntimeSettingItemOut(BaseModel):
+    key: str
+    kind: str
+    label: str
+    description: str
+    category: str
+    default: Any
+    effective_value: Any
+    source: str
+
+
+class RuntimeSettingsGetResponse(BaseModel):
+    settings: List[RuntimeSettingItemOut]
+
+
+class RuntimeSettingsPutBody(BaseModel):
+    updates: Dict[str, Any] = Field(default_factory=dict)
+    remove_keys: List[str] = Field(default_factory=list)
+
+
+class RuntimeSettingsPutResponse(BaseModel):
+    ok: bool
+    updated: int
+    removed: int
+
+
 def _merged_integration_settings(
     platform: str,
     prev_settings: Dict[str, Any],
@@ -495,11 +525,9 @@ def _task_status_snapshot_dict(task_id: str, ar: AsyncResult) -> Dict[str, Any]:
 
 
 def _task_status_sse_max_seconds() -> int:
-    raw = os.environ.get("NEXUS_TASK_SSE_MAX_SEC", "2700")
-    try:
-        n = int(raw)
-    except ValueError:
-        n = 2700
+    from src.Infrastructure.Config.runtime_settings import get_runtime_int
+
+    n = get_runtime_int("NEXUS_TASK_SSE_MAX_SEC", 2700)
     if n < 60:
         return 60
     if n > 7200:
@@ -867,6 +895,115 @@ def _default_integration_items() -> List[IntegrationMaskedItem]:
         IntegrationMaskedItem(platform=p, is_active=True, updated_at=None, configured=blank)
         for p in sorted(INTEGRATION_PLATFORMS)
     ]
+
+
+@app.get("/tenant/admin/status", response_model=AdminPlatformStatusResponse)
+def tenant_admin_platform_status(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Indica se o utilizador autenticado é administrador da plataforma (`profiles.is_platform_admin`)."""
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Persistence.database import SessionLocal
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        return AdminPlatformStatusResponse(is_platform_admin=is_platform_admin(db, uid))
+    finally:
+        db.close()
+
+
+@app.get("/tenant/admin/runtime-settings", response_model=RuntimeSettingsGetResponse)
+def tenant_admin_runtime_settings_get(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Config.runtime_settings import (
+        effective_runtime_value,
+        runtime_setting_definitions,
+        source_for_key,
+    )
+    from src.Infrastructure.Persistence.database import SessionLocal
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        if not is_platform_admin(db, uid):
+            raise HTTPException(status_code=403, detail="Apenas administradores da plataforma.")
+    finally:
+        db.close()
+
+    items: List[RuntimeSettingItemOut] = []
+    for d in runtime_setting_definitions():
+        k = d["key"]
+        items.append(
+            RuntimeSettingItemOut(
+                key=k,
+                kind=d["kind"],
+                label=d["label"],
+                description=d["description"],
+                category=d["category"],
+                default=d["default"],
+                effective_value=effective_runtime_value(k),
+                source=source_for_key(k),
+            )
+        )
+    return RuntimeSettingsGetResponse(settings=items)
+
+
+@app.put("/tenant/admin/runtime-settings", response_model=RuntimeSettingsPutResponse)
+def tenant_admin_runtime_settings_put(
+    body: RuntimeSettingsPutBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Config.runtime_settings import (
+        RUNTIME_SETTING_KEYS,
+        delete_runtime_setting_keys,
+        invalidate_runtime_settings_cache,
+        parse_put_value,
+        upsert_runtime_settings,
+    )
+    from src.Infrastructure.Persistence.database import SessionLocal
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        if not is_platform_admin(db, uid):
+            raise HTTPException(status_code=403, detail="Apenas administradores da plataforma.")
+        allowed = set(RUNTIME_SETTING_KEYS)
+        for rk in body.remove_keys:
+            if rk not in allowed:
+                raise HTTPException(status_code=400, detail=f"Chave inválida para remover: {rk}")
+        for uk in body.updates:
+            if uk not in allowed:
+                raise HTTPException(status_code=400, detail=f"Chave desconhecida: {uk}")
+        to_store: Dict[str, str] = {}
+        for k, v in body.updates.items():
+            try:
+                to_store[k] = parse_put_value(k, v)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+        if to_store:
+            upsert_runtime_settings(db, to_store)
+        removed = 0
+        if body.remove_keys:
+            delete_runtime_setting_keys(db, list(body.remove_keys))
+            removed = len(body.remove_keys)
+        db.commit()
+        invalidate_runtime_settings_cache()
+        return RuntimeSettingsPutResponse(ok=True, updated=len(to_store), removed=removed)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 @app.get("/tenant/integrations", response_model=TenantIntegrationsResponse)

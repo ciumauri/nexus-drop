@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool
 from src.Infrastructure.AI.openai_image_service import (
     generate_images_for_prompts,
     is_openai_image_configured,
@@ -80,7 +80,7 @@ def run_campaign_images_job(
         if updated is None:
             return {"success": False, "code": "not_found", "detail": None}
 
-        if os.getenv("NEXUS_IMAGE_GEN_ACTIVITY_LOG") == "1":
+        if get_runtime_bool("NEXUS_IMAGE_GEN_ACTIVITY_LOG", default=False):
             log_nexus_activity(
                 user_id,
                 f"Imagens DALL·E geradas (campanha {campaign_id})",

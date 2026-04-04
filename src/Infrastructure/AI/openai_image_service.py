@@ -6,6 +6,8 @@ import logging
 import os
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_int, get_runtime_str
+
 logger = logging.getLogger(__name__)
 
 # DALL·E 3: limite prático de caracteres no prompt
@@ -25,15 +27,15 @@ def is_openai_configured() -> bool:
 
 
 def _resolve_model() -> str:
-    return (os.getenv("NEXUS_DALLE_MODEL") or "dall-e-3").strip()
+    return get_runtime_str("NEXUS_DALLE_MODEL", "dall-e-3").strip()
 
 
 def _resolve_size() -> str:
-    return (os.getenv("NEXUS_DALLE_SIZE") or "1024x1024").strip()
+    return get_runtime_str("NEXUS_DALLE_SIZE", "1024x1024").strip()
 
 
 def _resolve_quality() -> str:
-    return (os.getenv("NEXUS_DALLE_QUALITY") or "standard").strip()
+    return get_runtime_str("NEXUS_DALLE_QUALITY", "standard").strip()
 
 
 def generate_one_image(
@@ -113,7 +115,7 @@ def generate_images_for_prompts(
 
     keys = list(only_keys) if only_keys else list(prompts.keys())
     keys = [k for k in keys if k in prompts and (prompts[k] or "").strip()]
-    limit = int(os.getenv("NEXUS_DALLE_MAX_KEYS") or max_keys)
+    limit = get_runtime_int("NEXUS_DALLE_MAX_KEYS", max_keys)
     if limit < 1:
         limit = 1
     keys = keys[:limit]

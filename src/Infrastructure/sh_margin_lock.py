@@ -8,9 +8,14 @@ from typing import Optional
 
 import redis
 
+from src.Infrastructure.Config.runtime_settings import get_runtime_int
+
 _KEY = "nexus:sh:margin_tick_lock"
-# Beat horário: TTL < 1h para o próximo tick poder adquirir.
-_TTL_SEC = int(os.getenv("NEXUS_SH_MARGIN_LOCK_TTL_SEC", "3300"))
+
+
+def _ttl_sec() -> int:
+    # Beat horário: TTL < 1h para o próximo tick poder adquirir.
+    return max(60, get_runtime_int("NEXUS_SH_MARGIN_LOCK_TTL_SEC", 3300))
 
 
 def _client() -> Optional[redis.Redis]:
@@ -30,7 +35,7 @@ def try_acquire_sh_margin_tick_lock() -> tuple[bool, Optional[str]]:
         return True, None
     token = str(uuid.uuid4())
     try:
-        ok = bool(r.set(_KEY, token, nx=True, ex=max(60, _TTL_SEC)))
+        ok = bool(r.set(_KEY, token, nx=True, ex=max(60, _ttl_sec())))
         return ok, token if ok else None
     except redis.RedisError:
         return True, None

@@ -16,6 +16,7 @@ from src.Application.Services.listing_price_snapshot import (
     normalize_listing_prices_for_db,
 )
 from src.Application.Services.nexus_orchestrator import NexusOrchestrator
+from src.Infrastructure.Config.runtime_settings import get_runtime_int
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Infrastructure.Persistence.models import Campaign, Product
 
@@ -80,11 +81,7 @@ def _ordered_publish_image_urls(
 
 def bulk_parallel_max_workers(num_items: int) -> int:
     """Paralelismo em lote (BP-2). `NEXUS_BULK_CONCURRENCY` (defeito 3), teto 8."""
-    raw = (os.getenv("NEXUS_BULK_CONCURRENCY") or "3").strip()
-    try:
-        n = int(raw)
-    except ValueError:
-        n = 3
+    n = get_runtime_int("NEXUS_BULK_CONCURRENCY", 3)
     return max(1, min(n, BULK_CONCURRENCY_CAP, max(1, num_items)))
 
 
