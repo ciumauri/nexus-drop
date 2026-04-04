@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Annotated, Dict, Any, List, Optional
 from datetime import datetime, timezone
 import os
@@ -228,7 +228,31 @@ class OpportunityStatusBody(BaseModel):
     status: str = Field(..., min_length=2, max_length=24)
 
 
+class OpportunityBulkStatusBody(BaseModel):
+    opportunity_ids: List[int] = Field(..., min_length=1)
+    status: str = Field(..., min_length=2, max_length=24)
+
+    @field_validator("opportunity_ids")
+    @classmethod
+    def _normalize_ids(cls, v: List[int]) -> List[int]:
+        if any(i <= 0 for i in v):
+            raise ValueError("opportunity_ids deve conter apenas IDs positivos.")
+        out = list(dict.fromkeys(v))
+        if len(out) > 50:
+            raise ValueError("Máximo 50 oportunidades únicas por pedido.")
+        return out
+
+
+class TenantOpportunityBulkResponse(BaseModel):
+    updated: int
+    opportunity_ids: List[int]
+
+
 _OPP_STATUS = frozenset({"open", "accepted", "dismissed", "converted"})
+
+
+def _opportunity_activity_level(status: str) -> str:
+    return "success" if status in ("accepted", "converted") else "info"
 
 
 class IntegrationMaskedItem(BaseModel):
@@ -588,6 +612,18 @@ def tenant_opportunity_set_status(
         if o.product_id:
             pr = db.query(Product).filter(Product.id == o.product_id).first()
             ali = pr.aliexpress_url if pr else None
+        label = (o.name or "—").strip()[:120] or "—"
+        log_nexus_activity(
+            uid,
+            f"Oportunidade ({label}) → {st}",
+            _opportunity_activity_level(st),
+            {
+                "source": "tenant/opportunities/status",
+                "opportunity_id": o.id,
+                "product_id": o.product_id,
+                "status": st,
+            },
+        )
         return TenantOpportunityRow(
             opportunity_id=o.id,
             product_id=o.product_id,
@@ -602,6 +638,52 @@ def tenant_opportunity_set_status(
             if isinstance(o.cognitive_selection, dict)
             else None,
         )
+    finally:
+        db.close()
+
+
+@app.patch("/tenant/opportunities/bulk-status", response_model=TenantOpportunityBulkResponse)
+def tenant_opportunities_bulk_status(
+    body: OpportunityBulkStatusBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """AM-5 / UI-2: atualiza estado de várias oportunidades do tenant num único pedido."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.models import Opportunity
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    st = body.status.strip().lower()
+    if st not in _OPP_STATUS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"status inválido. Usar: {', '.join(sorted(_OPP_STATUS))}",
+        )
+    ids = body.opportunity_ids
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(Opportunity)
+            .filter(Opportunity.user_id == uid, Opportunity.id.in_(ids))
+            .all()
+        )
+        for o in rows:
+            o.status = st
+        db.commit()
+        out_ids = [o.id for o in rows]
+        if out_ids:
+            log_nexus_activity(
+                uid,
+                f"{len(out_ids)} oportunidade(s) → {st}",
+                _opportunity_activity_level(st),
+                {
+                    "source": "tenant/opportunities/bulk-status",
+                    "status": st,
+                    "updated": len(out_ids),
+                    "opportunity_ids_head": out_ids[:12],
+                },
+            )
+        return TenantOpportunityBulkResponse(updated=len(out_ids), opportunity_ids=out_ids)
     finally:
         db.close()
 
@@ -1197,6 +1279,42 @@ def list_products(
             }
             for p in rows
         ]
+    finally:
+        db.close()
+
+
+@app.get("/product/{product_id}")
+def get_product(
+    product_id: int,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Detalhe de um produto do tenant (pré-preencher nova campanha com `existing_product_id`)."""
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import ProductRepository
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        pr = ProductRepository(db)
+        p = pr.get_by_id(product_id)
+        if p is None:
+            raise HTTPException(status_code=404, detail="Produto não encontrado.")
+        if p.user_id and uid and p.user_id != uid:
+            raise HTTPException(status_code=403, detail="Produto não pertence ao utilizador.")
+        return {
+            "product_id": p.id,
+            "created_at": (p.created_at.isoformat() if p.created_at else None),
+            "name": p.name,
+            "cost_usd": p.cost_usd,
+            "prices": p.prices or {},
+            "aliexpress_url": p.aliexpress_url,
+            "status": p.status,
+            "source": p.source,
+            "external_url": p.external_url,
+            "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
+            "cognitive_selection": p.cognitive_selection,
+        }
     finally:
         db.close()
 

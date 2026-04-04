@@ -8,6 +8,7 @@ from src.Application.Services.selector import (
     CognitiveArbitrageSelector,
     cognitive_selection_record,
 )
+from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 
 
 def score_product_cognitive(
@@ -49,6 +50,20 @@ def score_product_cognitive(
                 Opportunity.user_id == owner,
             ).update({"cognitive_selection": payload}, synchronize_session=False)
             db.commit()
+        log_uid = user_id or prod.user_id
+        if log_uid:
+            pecado = (payload or {}).get("pecado_primario") or "—"
+            label = (prod.name or "Produto").strip()[:120] or "Produto"
+            log_nexus_activity(
+                log_uid,
+                f"Classificação cognitiva: {label} → {pecado}",
+                "success",
+                {
+                    "source": "product/cognitive-score",
+                    "product_id": product_id,
+                    "selector_llm": (payload or {}).get("selector_llm"),
+                },
+            )
         return {"cognitive_selection": payload, "cached": False}
     finally:
         db.close()

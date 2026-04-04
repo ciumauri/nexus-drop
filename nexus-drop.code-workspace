@@ -1,0 +1,17 @@
+{
+  "folders": [
+    {
+      "path": "web",
+      "name": "web"
+    },
+    {
+      "path": ".",
+      "name": "nexus-drop"
+    }
+  ],
+  "settings": {
+    "eslint.workingDirectories": ["web"],
+    "typescript.tsdk": "web/node_modules/typescript/lib",
+    "typescript.enablePromptUseWorkspaceTsdk": true
+  }
+}

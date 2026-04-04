@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import type { ChangeEvent, KeyboardEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -12,12 +14,16 @@ import { MobilePreview } from "@/components/nexus/mobile-preview";
 import { NEXUS_SINS, type NexusSin } from "@/components/nexus/sins";
 import { useCampaignGenerate } from "@/hooks/use-campaign-generate";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 import {
   getCopyVariantsForSin,
   narrowCampaignResponse,
   type CampaignGenerateResponse,
   type CopyVariant,
 } from "@/lib/campaign-generate-types";
+
+/** Subconjunto mínimo da sessão Supabase (evita depender da resolução de tipos só em `web/`). */
+type SupabaseSessionShort = { user: { id: string } } | null;
 
 async function copyText(text: string) {
   try {
@@ -92,7 +98,7 @@ function TabSinPanel({
                 tabIndex={0}
                 aria-pressed={v.key === preview?.key}
                 onClick={() => onSelectKey(v.key)}
-                onKeyDown={(e) => {
+                onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
                   if (e.key === "Enter" || e.key === " ") onSelectKey(v.key);
                 }}
                 className={[
@@ -143,9 +149,20 @@ function TabSinPanel({
 }
 
 export function CampaignNewPage() {
+  const searchParams = useSearchParams();
+  const existingProductId = useMemo(() => {
+    const raw =
+      searchParams.get("existing_product_id") ?? searchParams.get("product_id");
+    if (!raw) return null;
+    const n = parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }, [searchParams]);
+
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
   const [cost, setCost] = useState("25");
+  const [prefillLoading, setPrefillLoading] = useState(false);
+  const [prefillError, setPrefillError] = useState<string | null>(null);
   const [selectedSin, setSelectedSin] = useState<NexusSin | null>(null);
   const [activeTab, setActiveTab] = useState<string>(NEXUS_SINS[0]);
   const [activePromptTab, setActivePromptTab] = useState<string>(NEXUS_SINS[0]);
@@ -158,14 +175,50 @@ export function CampaignNewPage() {
   useEffect(() => {
     const supabase = getSupabaseBrowser();
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUserId(session?.user?.id ?? null);
+    void supabase.auth.getSession().then((res: { data: { session: SupabaseSessionShort } }) => {
+      setUserId(res.data.session?.user.id ?? null);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
-      setUserId(session?.user?.id ?? null);
-    });
+    const { data: sub } = supabase.auth.onAuthStateChange(
+      (_event: string, session: SupabaseSessionShort) => {
+        setUserId(session?.user.id ?? null);
+      },
+    );
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!existingProductId || !userId) return;
+    let cancelled = false;
+    setPrefillLoading(true);
+    setPrefillError(null);
+    void (async () => {
+      try {
+        const auth = await getNexusAuthHeaders();
+        const q = new URLSearchParams({ user_id: userId });
+        const res = await fetch(`/api/nexus/product/${existingProductId}?${q}`, {
+          headers: { ...auth },
+        });
+        if (!res.ok) {
+          throw new Error((await res.text()) || res.statusText);
+        }
+        const j = (await res.json()) as Record<string, unknown>;
+        if (cancelled) return;
+        setName(String(j.name ?? ""));
+        const c = j.cost_usd;
+        setCost(typeof c === "number" ? String(c) : String(c ?? "0"));
+        setUrl(String(j.aliexpress_url || j.external_url || ""));
+      } catch (e) {
+        if (!cancelled) {
+          setPrefillError(e instanceof Error ? e.message : "Erro ao carregar produto.");
+        }
+      } finally {
+        if (!cancelled) setPrefillLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [existingProductId, userId]);
 
   const effectiveRaw = (mut.data as CampaignGenerateResponse | undefined) ?? null;
   const payload = narrowCampaignResponse(effectiveRaw);
@@ -187,7 +240,7 @@ export function CampaignNewPage() {
   // Quando muda a resposta, garante uma seleção por pecado (default: primeira variante).
   useEffect(() => {
     if (!payload?.copies) return;
-    setSelectedCopyKeyBySin((prev) => {
+    setSelectedCopyKeyBySin((prev: Partial<Record<NexusSin, string>>) => {
       let changed = false;
       const next = { ...prev };
       for (const sin of NEXUS_SINS) {
@@ -211,8 +264,16 @@ export function CampaignNewPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Nova campanha</h1>
         <p className="text-sm text-muted-foreground">
-          URL do AliExpress, processamento na API FastAPI, abas por pecado capital.
+          {existingProductId
+            ? `Produto #${existingProductId}: dados carregados da base; podes gerar só com o ID existente.`
+            : "URL do AliExpress, processamento na API FastAPI, abas por pecado capital."}
         </p>
+        {prefillError ? (
+          <p className="text-sm text-destructive mt-2 whitespace-pre-wrap">{prefillError}</p>
+        ) : null}
+        {prefillLoading ? (
+          <p className="text-xs text-muted-foreground mt-2">A carregar produto…</p>
+        ) : null}
         {mut.isSuccess && campaignId !== undefined ? (
           <p className="text-xs text-muted-foreground mt-2">
             Campanha #{campaignId} gravada no PostgreSQL após a geração.
@@ -232,7 +293,7 @@ export function CampaignNewPage() {
             <Input
               placeholder="https://www.aliexpress.com/item/..."
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setUrl(e.target.value)}
               className="h-11 text-base"
             />
           </div>
@@ -243,7 +304,7 @@ export function CampaignNewPage() {
               </label>
               <Input
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
                 placeholder="Ex.: Smartwatch"
               />
             </div>
@@ -255,21 +316,32 @@ export function CampaignNewPage() {
                 type="number"
                 step="0.01"
                 value={cost}
-                onChange={(e) => setCost(e.target.value)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setCost(e.target.value)}
               />
             </div>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
             <Button
-              onClick={() =>
+              onClick={() => {
+                if (existingProductId) {
+                  mut.mutate({
+                    existing_product_id: existingProductId,
+                    user_id: userId ?? undefined,
+                  });
+                  return;
+                }
                 mut.mutate({
                   name: name || "Produto",
                   cost_usd: parseFloat(cost) || 0,
                   aliexpress_url: url || "https://example.com",
                   user_id: userId ?? undefined,
-                })
+                });
+              }}
+              disabled={
+                mut.isPending ||
+                (Boolean(getSupabaseBrowser()) && !userId) ||
+                (Boolean(existingProductId) && prefillLoading)
               }
-              disabled={mut.isPending || (Boolean(getSupabaseBrowser()) && !userId)}
             >
               {mut.isPending ? "Processando…" : "Gerar com IA"}
             </Button>
@@ -426,7 +498,10 @@ export function CampaignNewPage() {
               }
               selectedKey={selectedCopyKeyBySin[s] ?? null}
               onSelectKey={(key) =>
-                setSelectedCopyKeyBySin((prev) => ({ ...prev, [s]: key }))
+                setSelectedCopyKeyBySin((prev: Partial<Record<NexusSin, string>>) => ({
+                  ...prev,
+                  [s]: key,
+                }))
               }
             />
           </TabsContent>

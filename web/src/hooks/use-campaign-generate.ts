@@ -3,11 +3,13 @@
 import { useMutation } from "@tanstack/react-query";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 type GeneratePayload = {
-  name: string;
-  cost_usd: number;
-  aliexpress_url: string;
+  name?: string;
+  cost_usd?: number;
+  aliexpress_url?: string;
   aliexpress_description?: string;
   user_id?: string;
+  /** Reutiliza linha em `products` (URL/nome/custo ignorados pelo backend). */
+  existing_product_id?: number;
 };
 
 /**
@@ -20,7 +22,11 @@ export function useCampaignGenerate() {
       const res = await fetch("/api/nexus/campaign/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...auth },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          ...body,
+          target_markets: ["MELI"],
+          persist: true,
+        }),
       });
       if (!res.ok) {
         const text = await res.text();

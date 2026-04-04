@@ -106,10 +106,23 @@ type TenantPublicationsRecent = {
   rows: PublicationRecentRow[];
 };
 
+/** Subconjunto do `Session` do Supabase (evita import só para tipos em ambientes sem resolver `node_modules/web`). */
+type SupabaseSessionShort = { user: { id: string } } | null;
+
+type TenantDailySeriesPoint = TenantDailyMetrics["series"][number];
+
 function formatDayLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
   return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+}
+
+function isOpenOpportunitySelectable(p: MinedProductRow): boolean {
+  return (
+    p.opportunity_id != null &&
+    p.opportunity_id > 0 &&
+    (p.opportunity_status === "open" || p.opportunity_status == null)
+  );
 }
 
 export function DashboardOverview() {
@@ -122,6 +135,8 @@ export function DashboardOverview() {
   const [minedError, setMinedError] = useState<string | null>(null);
   const [cognitiveBusyId, setCognitiveBusyId] = useState<number | null>(null);
   const [opportunityBusyId, setOpportunityBusyId] = useState<number | null>(null);
+  const [oppBulkBusy, setOppBulkBusy] = useState(false);
+  const [selectedOppIds, setSelectedOppIds] = useState<Set<number>>(() => new Set());
   const [marginGuard, setMarginGuard] = useState<MarginGuardLast | null>(null);
   const [marginGuardReady, setMarginGuardReady] = useState(false);
   const [pubsRecent, setPubsRecent] = useState<TenantPublicationsRecent | null>(null);
@@ -133,7 +148,7 @@ export function DashboardOverview() {
   const chartData = useMemo((): ChartRow[] => {
     const s = dailyMetrics?.series;
     if (!s?.length) return [];
-    return s.map((p) => ({
+    return s.map((p: TenantDailySeriesPoint) => ({
       label: formatDayLabel(p.date),
       campanhas: p.campaigns_created,
       publicacoes: p.publications_created,
@@ -146,12 +161,14 @@ export function DashboardOverview() {
       queueMicrotask(() => setUserId(null));
       return;
     }
-    void sb.auth.getSession().then(({ data }) => {
-      queueMicrotask(() => setUserId(data.session?.user.id ?? null));
+    void sb.auth.getSession().then((res: { data: { session: SupabaseSessionShort } }) => {
+      queueMicrotask(() => setUserId(res.data.session?.user.id ?? null));
     });
-    const { data: sub } = sb.auth.onAuthStateChange((_e, session) => {
-      queueMicrotask(() => setUserId(session?.user.id ?? null));
-    });
+    const { data: sub } = sb.auth.onAuthStateChange(
+      (_event: string, session: SupabaseSessionShort) => {
+        queueMicrotask(() => setUserId(session?.user.id ?? null));
+      },
+    );
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -230,7 +247,7 @@ export function DashboardOverview() {
     void (async () => {
       try {
         const auth = await getNexusAuthHeaders();
-        const q = `user_id=${encodeURIComponent(userId)}&limit=8`;
+        const q = `user_id=${encodeURIComponent(userId)}&limit=25`;
         const resOpp = await fetch(`/api/nexus/tenant/opportunities?${q}`, {
           headers: { ...auth },
         });
@@ -259,7 +276,7 @@ export function DashboardOverview() {
             return;
           }
         }
-        const q2 = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=8`;
+        const q2 = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=25`;
         const res = await fetch(`/api/nexus/product/list?${q2}`, { headers: { ...auth } });
         if (!res.ok) throw new Error(await res.text());
         const raw = (await res.json()) as MinedProductRow[];
@@ -276,6 +293,26 @@ export function DashboardOverview() {
       cancelled = true;
     };
   }, [userId]);
+
+  useEffect(() => {
+    if (!minedProducts) {
+      setSelectedOppIds(new Set());
+      return;
+    }
+    const valid = new Set(
+      minedProducts
+        .filter(isOpenOpportunitySelectable)
+        .map((p: MinedProductRow) => p.opportunity_id as number),
+    );
+    setSelectedOppIds((prev: Set<number>) => {
+      const next = new Set<number>();
+      prev.forEach((id: number) => {
+        if (valid.has(id)) next.add(id);
+      });
+      if (next.size === prev.size && [...next].every((id: number) => prev.has(id))) return prev;
+      return next;
+    });
+  }, [minedProducts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -355,6 +392,60 @@ export function DashboardOverview() {
     };
   }, [userId]);
 
+  function toggleOppSelection(opportunityId: number) {
+    setSelectedOppIds((prev: Set<number>) => {
+      const next = new Set(prev);
+      if (next.has(opportunityId)) next.delete(opportunityId);
+      else next.add(opportunityId);
+      return next;
+    });
+  }
+
+  function selectAllOpenOpportunities() {
+    if (!minedProducts) return;
+    const ids = minedProducts
+      .filter(isOpenOpportunitySelectable)
+      .map((p: MinedProductRow) => p.opportunity_id as number);
+    setSelectedOppIds(new Set(ids));
+  }
+
+  async function patchOpportunitiesBulkStatus(ids: number[], status: "accepted" | "dismissed") {
+    if (!userId || ids.length === 0) return;
+    setOppBulkBusy(true);
+    setMinedError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const q = new URLSearchParams({ user_id: userId });
+      const res = await fetch(`/api/nexus/tenant/opportunities/bulk-status?${q}`, {
+        method: "PATCH",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ opportunity_ids: ids, status }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const j = (await res.json()) as { opportunity_ids?: number[] };
+      const updated = Array.isArray(j.opportunity_ids) ? j.opportunity_ids : [];
+      const idSet = new Set(updated);
+      setSelectedOppIds(new Set());
+      setMinedProducts((prev: MinedProductRow[] | null) => {
+        if (!prev) return prev;
+        if (status === "dismissed") {
+          return prev.filter(
+            (row: MinedProductRow) => row.opportunity_id == null || !idSet.has(row.opportunity_id),
+          );
+        }
+        return prev.map((row: MinedProductRow) =>
+          row.opportunity_id != null && idSet.has(row.opportunity_id)
+            ? { ...row, opportunity_status: status }
+            : row,
+        );
+      });
+    } catch (e) {
+      setMinedError(e instanceof Error ? e.message : "Erro ao atualizar oportunidades em lote.");
+    } finally {
+      setOppBulkBusy(false);
+    }
+  }
+
   async function patchOpportunityStatus(opportunityId: number, status: "accepted" | "dismissed") {
     if (!userId) return;
     setOpportunityBusyId(opportunityId);
@@ -368,12 +459,12 @@ export function DashboardOverview() {
         body: JSON.stringify({ status }),
       });
       if (!res.ok) throw new Error(await res.text());
-      setMinedProducts((prev) => {
+      setMinedProducts((prev: MinedProductRow[] | null) => {
         if (!prev) return prev;
         if (status === "dismissed") {
-          return prev.filter((row) => row.opportunity_id !== opportunityId);
+          return prev.filter((row: MinedProductRow) => row.opportunity_id !== opportunityId);
         }
-        return prev.map((row) =>
+        return prev.map((row: MinedProductRow) =>
           row.opportunity_id === opportunityId ? { ...row, opportunity_status: status } : row,
         );
       });
@@ -397,9 +488,9 @@ export function DashboardOverview() {
       });
       if (!res.ok) throw new Error(await res.text());
       const body = (await res.json()) as { cognitive_selection?: ProductCognitiveSelection };
-      setMinedProducts((prev) => {
+      setMinedProducts((prev: MinedProductRow[] | null) => {
         if (!prev) return prev;
-        return prev.map((row) =>
+        return prev.map((row: MinedProductRow) =>
           row.product_id === productId
             ? { ...row, cognitive_selection: body.cognitive_selection ?? row.cognitive_selection }
             : row,
@@ -527,7 +618,7 @@ export function DashboardOverview() {
               </p>
             ) : (
               <ul className="space-y-2">
-                {pubsRecent.rows.map((r) => (
+                {pubsRecent.rows.map((r: PublicationRecentRow) => (
                   <li
                     key={r.publication_id}
                     className="flex flex-col gap-1 rounded-lg border border-border/60 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
@@ -588,7 +679,7 @@ export function DashboardOverview() {
           <CardDescription>
             Tabela <code className="text-xs">opportunities</code> (AM-5) quando existir; senão produtos com{" "}
             <code className="text-xs">source</code>. Classificação em <code className="text-xs">cognitive_selection</code>{" "}
-            — AM-4.
+            — AM-4. Seleção em lote (aceitar/dispensar) quando houver linhas da fila.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -606,26 +697,86 @@ export function DashboardOverview() {
               Ainda sem oportunidades. Quando o auto-mining estiver ativo, aparecem aqui.
             </p>
           ) : (
-            <ul className="space-y-2">
-              {minedProducts.map((p) => (
-                <li
-                  key={p.opportunity_id ?? p.product_id}
-                  className="flex flex-col gap-0.5 rounded-lg border border-border/60 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium truncate">{p.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {p.source ?? "—"}
-                      {p.opportunity_status ? ` · ${p.opportunity_status}` : ""}
-                      {p.mined_at
-                        ? ` • ${new Date(p.mined_at).toLocaleString("pt-BR", {
-                            dateStyle: "short",
-                            timeStyle: "short",
-                          })}`
-                        : ""}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="space-y-2">
+              {minedProducts.some(
+                (p: MinedProductRow) => p.opportunity_id != null && p.opportunity_id > 0,
+              ) ? (
+                <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
+                  <button
+                    type="button"
+                    onClick={() => selectAllOpenOpportunities()}
+                    disabled={oppBulkBusy || !minedProducts.some(isOpenOpportunitySelectable)}
+                    className="text-xs rounded-md border border-border bg-background px-2 py-1 hover:bg-muted disabled:opacity-50"
+                  >
+                    Selecionar abertas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOppIds(new Set())}
+                    disabled={oppBulkBusy || selectedOppIds.size === 0}
+                    className="text-xs rounded-md border border-border bg-background px-2 py-1 hover:bg-muted disabled:opacity-50"
+                  >
+                    Limpar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={oppBulkBusy || selectedOppIds.size === 0}
+                    onClick={() =>
+                      void patchOpportunitiesBulkStatus([...selectedOppIds], "accepted")
+                    }
+                    className="text-xs rounded-md border border-primary/40 bg-primary/10 px-2 py-1 hover:bg-primary/15 disabled:opacity-50"
+                  >
+                    {oppBulkBusy ? "…" : "Aceitar selecionadas"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={oppBulkBusy || selectedOppIds.size === 0}
+                    onClick={() =>
+                      void patchOpportunitiesBulkStatus([...selectedOppIds], "dismissed")
+                    }
+                    className="text-xs rounded-md border border-border bg-background px-2 py-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    {oppBulkBusy ? "…" : "Dispensar selecionadas"}
+                  </button>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {selectedOppIds.size} selecionada(s)
+                  </span>
+                </div>
+              ) : null}
+              <ul className="space-y-2">
+                {minedProducts.map((p: MinedProductRow) => (
+                  <li
+                    key={p.opportunity_id ?? p.product_id}
+                    className="flex flex-col gap-0.5 rounded-lg border border-border/60 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-start gap-2 sm:items-center">
+                      {isOpenOpportunitySelectable(p) ? (
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 size-4 shrink-0 rounded border-input sm:mt-0"
+                          checked={selectedOppIds.has(p.opportunity_id as number)}
+                          onChange={() => toggleOppSelection(p.opportunity_id as number)}
+                          disabled={oppBulkBusy}
+                          aria-label={`Selecionar oportunidade ${p.name}`}
+                        />
+                      ) : (
+                        <span className="size-4 shrink-0 sm:mt-0" aria-hidden />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{p.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {p.source ?? "—"}
+                          {p.opportunity_status ? ` · ${p.opportunity_status}` : ""}
+                          {p.mined_at
+                            ? ` • ${new Date(p.mined_at).toLocaleString("pt-BR", {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              })}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {p.cognitive_selection?.pecado_primario ? (
                       <Badge variant="secondary" className="text-xs">
                         {p.cognitive_selection.pecado_primario}
@@ -680,10 +831,19 @@ export function DashboardOverview() {
                         aceite
                       </Badge>
                     ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    {p.product_id > 0 ? (
+                      <Link
+                        href={`/campaigns/new?existing_product_id=${p.product_id}`}
+                        className="text-xs text-primary underline-offset-2 hover:underline"
+                      >
+                        Gerar campanha
+                      </Link>
+                    ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -730,7 +890,9 @@ export function DashboardOverview() {
                     border: "1px solid oklch(0.3 0 0)",
                     background: "oklch(0.2 0 0)",
                   }}
-                  labelFormatter={(label) => (label != null ? `Dia ${label}` : "")}
+                  labelFormatter={(label: string | number) =>
+                    label != null && label !== "" ? `Dia ${label}` : ""
+                  }
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Area
@@ -791,7 +953,7 @@ export function DashboardOverview() {
           ) : recent.length === 0 && !statsError ? (
             <p className="text-sm text-muted-foreground">Nenhuma campanha ainda.</p>
           ) : statsError ? null : (
-            recent.map((c) => {
+            recent.map((c: CampaignListItem) => {
               const primary = c.strategy?.cognitive_arbitrage?.pecado_primario ?? null;
               return (
                 <Link

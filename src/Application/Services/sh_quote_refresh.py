@@ -6,8 +6,9 @@ import logging
 import os
 from typing import Any, Dict, List, Set
 
-from sqlalchemy import or_
+from sqlalchemy import case, func, or_
 
+from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 from src.Infrastructure.Persistence.database import SessionLocal
 from src.Infrastructure.Persistence.models import Campaign, Product
 from src.Infrastructure.sh_quote_cache import (
@@ -32,6 +33,10 @@ def quote_refresh_max_urls() -> int:
         return max(1, min(80, int(raw)))
     except ValueError:
         return 12
+
+
+def sh_quote_activity_log_enabled() -> bool:
+    return (os.getenv("NEXUS_SH_QUOTE_ACTIVITY_LOG", "").strip().lower() in ("1", "true", "yes"))
 
 
 def _supplier_url(product: Product) -> str:
@@ -73,6 +78,22 @@ def collect_urls_for_published_products(*, limit: int) -> List[str]:
             db.close()
 
 
+def published_owner_ids_for_supplier_url(db, url: str) -> Set[str]:
+    """Tenants (products.user_id) com campanha publicada cuja URL de fornecedor coincide com `url`."""
+    trimmed_ext = func.nullif(func.trim(Product.external_url), "")
+    effective_url = case((trimmed_ext.isnot(None), trimmed_ext), else_=Product.aliexpress_url)
+    rows = (
+        db.query(Product.user_id)
+        .join(Campaign, Campaign.product_id == Product.id)
+        .filter(Campaign.status == "published")
+        .filter(Product.user_id.isnot(None))
+        .filter(effective_url == url)
+        .distinct()
+        .all()
+    )
+    return {r[0] for r in rows if r[0]}
+
+
 def run_sh_quote_refresh_tick() -> Dict[str, Any]:
     """
     Para cada URL (até limite), se não houver cache com `price_usd`, tenta HTTP (se habilitado)
@@ -89,6 +110,8 @@ def run_sh_quote_refresh_tick() -> Dict[str, Any]:
     skipped_fetch_fail = 0
     skipped_host = 0
     details: List[Dict[str, Any]] = []
+    activity_by_user: Dict[str, int] = {}
+    log_activity = sh_quote_activity_log_enabled()
 
     for url in urls:
         if not url_allowed_for_fetch(url):
@@ -115,7 +138,27 @@ def run_sh_quote_refresh_tick() -> Dict[str, Any]:
         )
         if ok:
             cache_writes += 1
+            if log_activity:
+                db_log = SessionLocal()
+                try:
+                    for uid in published_owner_ids_for_supplier_url(db_log, url):
+                        activity_by_user[uid] = activity_by_user.get(uid, 0) + 1
+                except Exception as e:
+                    logger.warning("sh_quote_refresh: activity owners query falhou: %s", e)
+                finally:
+                    db_log.close()
         details.append({"url_hint": url[-48:], "cached": ok, "price_usd": price})
+
+    activity_log_users = 0
+    if log_activity and activity_by_user:
+        for uid, n in activity_by_user.items():
+            if log_nexus_activity(
+                uid,
+                f"Cotação fornecedor: {n} URL(s) gravadas na cache (SH-2).",
+                "info",
+                {"source": "sh_quote_refresh", "quotes_cached": n},
+            ):
+                activity_log_users += 1
 
     return {
         "enabled": True,
@@ -125,5 +168,7 @@ def run_sh_quote_refresh_tick() -> Dict[str, Any]:
         "cache_writes": cache_writes,
         "fetch_failed": skipped_fetch_fail,
         "skipped_host_not_allowed": skipped_host,
+        "activity_log_events": len(activity_by_user),
+        "activity_log_sent": activity_log_users,
         "details": details[:25],
     }
