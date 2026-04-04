@@ -2,7 +2,15 @@
 
 Referência de mercado: plataformas como [WeDrop](https://wedrop.com.br/inscricao/) maximizam **volume** e **baixa fricção** (conta → loja → catálogo → venda). O Nexus Drop diferencia pelo **motor cognitivo** (7 pecados + `CognitiveArbitrageSelector` + PydanticAI). Stack: **Next.js + Supabase + FastAPI + Redis/Celery**.
 
-**Caixas:** `[x]` = **feito neste repositório** (código + testes onde faz sentido). `[ ]` = **ainda por fechar** no teu processo (ex.: DDL/RLS no Supabase, IMG-*). **Próximo:** = melhoria pós-MVP (não anula o `[x]`).
+**Caixas:** `[x]` = **feito neste repositório** (código + testes onde faz sentido). `[ ]` = **fora do critério “feito no repo”** — tipicamente **deploy** na tua instância (Supabase, buckets, RLS) ou trabalho futuro; não invalida os `[x]`. **Próximo:** = melhoria pós-MVP (não anula o `[x]`).
+
+### Estado do roadmap (resumo)
+
+| Âmbito | Situação |
+|--------|----------|
+| **Código no monorepo** (Fases 1–5: itens `[x]` neste doc — pipeline, UI, IMG, logs+Realtime na app, SEC core; **FE-1…10**) | **Fechado** para o MVP de automação descrito: entregas com `[x]` estão no Git. |
+| **Operação** (AL-1…3, SEC-2, bucket privado IMG-2 conforme a tua política) | **Checklist aberto** — executar na **tua** conta Supabase / infra; o repo já inclui os SQL de referência. |
+| **Evolução** (itens **Próximo:** por linha — ingest real AM, stress real BP-5, lucros SEC-3, etc.) | **Backlog pós-MVP**, não faz parte do “fechamento” do roadmap de código. |
 
 ---
 
@@ -117,6 +125,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### Base de dados (Supabase) — execução na tua instância
 
+*Fora do escopo “código fechado”: DDL/RLS na tua base. O backend e a UI já assumem estas tabelas quando existirem.*
+
 - [ ] **AL-1** — Aplicar no projecto [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql) (DDL versionado no repo).
 - [ ] **AL-2** — Rever RLS em produção: `activity_logs` (select own; insert via service role ou policy opcional no SQL) + [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) (profiles / integrations).
 - [ ] **AL-3** — Confirmar Realtime a funcionar após o script (`pg_publication_tables` / mesmo ficheiro inclui bloco idempotente).
@@ -136,24 +146,27 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ## Fase 5 — Segurança e produto
 
 - [x] **SEC-1** — JWT Supabase no FastAPI; `POST /exchange/seed` com `ALLOW_EXCHANGE_SEED`.
-- [ ] **SEC-2** — Validar/completar [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) (profiles, integrations, RLS) no teu projeto.
+- [ ] **SEC-2** — Validar/completar [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) (profiles, integrations, RLS) no teu projeto. *Deploy / auditoria na tua instância.*
 - [x] **SEC-3** — `GET /tenant/metrics/daily` + gráfico (criações/dia) no dashboard. **Próximo:** lucro/margem real via APIs de vendas.
 
 ---
 
-## Ordem sugerida (equipa / Cursor)
+## Pós-roadmap — operação e evolução
 
-1. AL-1 → AL-3 no Supabase; validar feed **Realtime** com o que a UI já consome.
-2. **Produção / edge:** se houver Nginx (ou similar) à frente da API, confirmar streaming — ex. `proxy_buffering off` no *location* que sirva `GET /tasks/*/events` (o API já envia `X-Accel-Buffering: no`; Cloudflare em modo “proxy only” costuma respeitar, mas vale smoke test).
-3. **IMG:** idempotência no POST generate; opcional fraccionar progresso na fase storage/merge se quiseres 100% antes do SUCCESS.
-4. BP-5 se quiseres mais hardening antes de escala; SH-2 / SH-3 e AM-2 / AM-3 / AM-5 em produção quando passes de stub.
-5. UI-2 polish; IMG-2 (signed URLs / bucket privado) se necessário.
-6. SEC-2; extensões SEC-3 (métricas / lucro) quando tiveres APIs de vendas.
+Ordenação sugerida **após** o fecho do código no repositório (não lista de entregas em falta no Git):
+
+1. **Supabase:** AL-1 → AL-3; smoke test **Realtime** + `ActivityFeed`.
+2. **SEC-2** no teu projecto; rever RLS antes de tráfego real.
+3. **Edge / API:** Nginx (ou similar) — `proxy_buffering off` no *location* de `GET /tasks/*/events` se vires truncagem; o API envia `X-Accel-Buffering: no`.
+4. **Produto:** BP-5 em staging com IA real se necessário; AM-2/3/5 e SH-2/3 com conectores reais quando saíres de stub; IMG-2 (bucket privado / signed URLs) se a política de dados exigir.
+5. **Polish:** UI-2 vitrine rica; **Próximo:** das linhas AM/BP/SH/IMG/SEC conforme prioridade de negócio.
 
 ---
 
 ## Legenda dos prefixos
 
-- **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança · **AM-3** inclui registry `marketplace_spy` (N canais).
+- **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança · **FE** = Contrato de telas / front-end · **AM-3** inclui registry `marketplace_spy` (N canais).
 
-Última revisão: **2026-04-03** — checklist **FE-6…FE-10** fechado no código (vitrine só mineração, meus produtos + manuais, Sonner, links limpos); **FE-1…FE-10** todos `[x]`. Secção **Arquitetura de telas**: rotas, mapa de botões, regras anti-`/inventory`/`/integrations`, multi-tenancy. SSE para estado de tarefas Celery (API + `nexus-bulk-async`) documentado em **BP-1** / **UI-4**; **IMG-1** aponta para barra SSE em UI. `[ ]` mantém-se: deploy Supabase (AL-1…3, SEC-2), bucket IMG-2. **Próximo:** = evolução pós-MVP (proxy, IMG UI, ingest real AM/SH), sem anular entregas `[x]`.
+---
+
+**Roadmap de automação (código)** — **finalizado** em **2026-04-03** para o âmbito do monorepo: todas as fases com itens `[x]` consideram-se **entregues**; **FE-1…FE-10** fechados; **Arquitetura de telas** e fluxos documentados. Os **`[ ]`** restantes (**AL-1…3**, **SEC-2**) são **obrigações de operação** na tua infra, não tarefas pendentes de implementação genérica no repo. A secção **Pós-roadmap** substitui a antiga “ordem sugerida” como guia de *go-live* e evolução.
