@@ -14,6 +14,7 @@ import {
   newBulkIdempotencyKey,
   postPublishBulkWithQueue,
 } from "@/lib/nexus-bulk-async";
+import { toast } from "sonner";
 
 type CampaignListItem = {
   campaign_id: number;
@@ -171,9 +172,23 @@ export default function CampaignsPage() {
         lines.push(`… e mais ${failed.length - maxErr} falha(s).`);
       }
       setBulkMessage(lines.join("\n"));
+      if (json.ok > 0 && failed.length === 0) {
+        toast.success(`${json.ok} campanha(s) publicada(s).`);
+      } else if (json.ok > 0) {
+        toast.warning(`${json.ok}/${json.total} publicadas; há falhas.`, {
+          description: failed
+            .slice(0, 2)
+            .map((r) => `#${r.campaign_id}: ${r.error ?? "erro"}`)
+            .join(" · "),
+        });
+      } else if (json.total > 0) {
+        toast.error("Nenhuma publicação concluída com sucesso.");
+      }
       if (json.ok > 0) clearSelection();
     } catch (e) {
-      setBulkMessage(e instanceof Error ? e.message : "Erro na publicação em lote.");
+      const msg = e instanceof Error ? e.message : "Erro na publicação em lote.";
+      setBulkMessage(msg);
+      toast.error(msg);
     } finally {
       setBulkLoading(false);
       setBulkTaskProgress(null);

@@ -53,6 +53,8 @@ type Props = {
   shortlistBusyId?: number | null;
   /** Rótulos do botão: defeito Adicionar / Nos meus; em “Meus produtos” usa-se Retirar. */
   shortlistLabels?: { add: string; remove: string };
+  /** Coluna com link para o laboratório de campanha (`/meus-produtos`). */
+  showLaboratoryLink?: boolean;
 };
 
 function SortButton({
@@ -86,6 +88,7 @@ export function InventoryDataTable({
   onToggleShortlist,
   shortlistBusyId = null,
   shortlistLabels = { add: "Adicionar", remove: "Nos meus" },
+  showLaboratoryLink = false,
 }: Props) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState("");
@@ -219,6 +222,23 @@ export function InventoryDataTable({
             } satisfies ColumnDef<ProductRow>,
           ]
         : []),
+      ...(showLaboratoryLink
+        ? [
+            {
+              id: "lab",
+              header: "Campanha",
+              cell: ({ row }: { row: { original: ProductRow } }) => (
+                <Link
+                  href={`/campaigns/new?existing_product_id=${row.original.product_id}`}
+                  className="whitespace-nowrap text-xs text-primary underline underline-offset-4"
+                >
+                  Laboratório
+                </Link>
+              ),
+              enableSorting: false,
+            } satisfies ColumnDef<ProductRow>,
+          ]
+        : []),
       {
         id: "link",
         header: () => <span className="sr-only">Link</span>,
@@ -237,7 +257,7 @@ export function InventoryDataTable({
         enableSorting: false,
       },
     ],
-    [selected, onToggle, showSelect, onToggleShortlist, shortlistBusyId, shortlistLabels],
+    [selected, onToggle, showSelect, onToggleShortlist, shortlistBusyId, shortlistLabels, showLaboratoryLink],
   );
 
   const table = useReactTable({

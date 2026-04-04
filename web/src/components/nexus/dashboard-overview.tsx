@@ -680,8 +680,8 @@ export function DashboardOverview() {
             <p>
               Fila rápida (aceitar / dispensar / classificar). O <strong>catálogo completo</strong> de produtos —
               incluindo todas as linhas mineradas — está na área{" "}
-              <Link href="/produtos?tab=mining" className="font-medium text-primary underline-offset-4 hover:underline">
-                Produtos → Mineração
+              <Link href="/produtos" className="font-medium text-primary underline-offset-4 hover:underline">
+                Produtos (mineração)
               </Link>
               .
             </p>

@@ -7,10 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
 import { InventoryDataTable } from "@/components/nexus/inventory-data-table";
+import { toast } from "sonner";
 
 type ProductListItem = {
   product_id: number;
@@ -27,21 +27,11 @@ type ProductListItem = {
   seller_shortlist_at?: string | null;
 };
 
-/** Mineração global vs. biblioteca manual (sem `source`). */
-type ProductsTab = "mining" | "library";
-
-function tabFromSearchParams(tabParam: string | null): ProductsTab {
-  if (tabParam === "library") return "library";
-  // ?tab=mined (legado) e omitido → mineração global
-  return "mining";
-}
-
 export function ProductsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<ProductsTab>(() =>
-    tabFromSearchParams(searchParams.get("tab")),
-  );
+  const tabParam = searchParams.get("tab");
+  const isLibraryRedirect = tabParam === "library";
 
   const [data, setData] = useState<ProductListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,23 +39,14 @@ export function ProductsPage() {
   const [shortlistBusyId, setShortlistBusyId] = useState<number | null>(null);
 
   useEffect(() => {
-    setActiveTab(tabFromSearchParams(searchParams.get("tab")));
-  }, [searchParams]);
-
-  const listQuery =
-    activeTab === "mining" ? "&mined_only=true" : "&manual_only=true";
-
-  const setTab = useCallback(
-    (next: ProductsTab) => {
-      setActiveTab(next);
-      if (next === "library") {
-        router.replace("/produtos?tab=library", { scroll: false });
-      } else {
-        router.replace("/produtos?tab=mining", { scroll: false });
-      }
-    },
-    [router],
-  );
+    if (tabParam === "library") {
+      router.replace("/meus-produtos", { scroll: false });
+      return;
+    }
+    if (tabParam === "mining" || tabParam === "mined") {
+      router.replace("/produtos", { scroll: false });
+    }
+  }, [router, tabParam]);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -86,16 +67,21 @@ export function ProductsPage() {
     if (!userId) return;
     const auth = await getNexusAuthHeaders();
     const r = await fetch(
-      `/api/nexus/product/list?limit=100&user_id=${encodeURIComponent(userId)}${listQuery}`,
+      `/api/nexus/product/list?limit=100&mined_only=true&user_id=${encodeURIComponent(userId)}`,
       { headers: { ...auth } },
     );
     if (!r.ok) throw new Error(await r.text());
     const rows = (await r.json()) as ProductListItem[];
     setData(Array.isArray(rows) ? rows : []);
-  }, [userId, listQuery]);
+  }, [userId]);
 
   useEffect(() => {
     let cancelled = false;
+    if (isLibraryRedirect) {
+      return () => {
+        cancelled = true;
+      };
+    }
     if (userId === undefined) {
       return () => {
         cancelled = true;
@@ -121,7 +107,7 @@ export function ProductsPage() {
     return () => {
       cancelled = true;
     };
-  }, [userId, refetch]);
+  }, [userId, refetch, isLibraryRedirect]);
 
   const rows = useMemo(() => data ?? [], [data]);
 
@@ -147,8 +133,13 @@ export function ProductsPage() {
               : row,
           );
         });
+        if (inShortlist) {
+          toast.success("Adicionado a Meus produtos.");
+        }
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Erro ao atualizar favoritos.");
+        const msg = e instanceof Error ? e.message : "Erro ao atualizar favoritos.";
+        setError(msg);
+        toast.error(msg);
       } finally {
         setShortlistBusyId(null);
       }
@@ -156,35 +147,32 @@ export function ProductsPage() {
     [userId],
   );
 
+  if (isLibraryRedirect) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Produtos</h1>
         <p className="text-sm text-muted-foreground">
-          Catálogo da <strong>mineração</strong> (pipeline AM-*) e produtos <strong>criados manualmente</strong>. Adiciona
-          ao atalho <Link href="/meus-produtos" className="font-medium text-primary underline-offset-4 hover:underline">Meus produtos</Link> para gerar campanhas em lote a partir da tua selecção.
+          Catálogo <strong>só da mineração</strong> (pipeline AM-*). Usa &quot;Adicionar&quot; para enviar ao atalho{" "}
+          <Link href="/meus-produtos" className="font-medium text-primary underline-offset-4 hover:underline">
+            Meus produtos
+          </Link>
+          . Produtos criados manualmente e campanhas em lote tratam-se em Meus produtos.
         </p>
       </div>
-
-      <Tabs
-        value={activeTab}
-        onValueChange={(v) => setTab(v === "library" ? "library" : "mining")}
-        className="space-y-4"
-      >
-        <TabsList className="h-auto flex-wrap justify-start gap-1 bg-muted/40 p-1">
-          <TabsTrigger value="mining" className="text-sm">
-            Mineração (global)
-          </TabsTrigger>
-          <TabsTrigger value="library" className="text-sm">
-            Biblioteca manual
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex flex-wrap items-center gap-2">
-            {activeTab === "mining" ? "Ingestão automática (source)" : "Sem proveniência mining (manual)"}
+            Mineração (global)
             {data && userId ? (
               <Badge variant="secondary" className="font-normal">
                 {rows.length}
@@ -209,18 +197,13 @@ export function ProductsPage() {
             </div>
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {activeTab === "mining"
-                ? "Nenhum produto da mineração. Ativa workers AM ou NEXUS_MINING_STUB_PERSIST."
-                : "Nenhum produto só manual (sem campo source). Cria produtos na Nova campanha ou importa mais tarde."}
+              Nenhum produto da mineração. Ativa workers AM ou NEXUS_MINING_STUB_PERSIST.
             </p>
           ) : (
             <div className="grid gap-3">
               <div className="flex flex-wrap gap-2">
                 <Link href="/meus-produtos" className={buttonVariants({ variant: "default", size: "sm" })}>
                   Ir para Meus produtos
-                </Link>
-                <Link href="/campaigns/new" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                  Nova campanha
                 </Link>
               </div>
               <InventoryDataTable

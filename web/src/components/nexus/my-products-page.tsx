@@ -15,6 +15,7 @@ import {
   newBulkIdempotencyKey,
   postCampaignBulkWithQueue,
 } from "@/lib/nexus-bulk-async";
+import { toast } from "sonner";
 
 type ProductListItem = {
   product_id: number;
@@ -45,7 +46,9 @@ type BulkCampaignResponse = {
 
 export function MyProductsPage() {
   const [data, setData] = useState<ProductListItem[] | null>(null);
+  const [manualDraft, setManualDraft] = useState<ProductListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [listsLoading, setListsLoading] = useState(false);
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [bulkLoading, setBulkLoading] = useState(false);
@@ -72,6 +75,38 @@ export function MyProductsPage() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  const loadLists = useCallback(async () => {
+    if (!userId) return;
+    setListsLoading(true);
+    setError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const [r1, r2] = await Promise.all([
+        fetch(
+          `/api/nexus/product/list?limit=100&shortlist_only=true&user_id=${encodeURIComponent(userId)}`,
+          { headers: { ...auth } },
+        ),
+        fetch(
+          `/api/nexus/product/list?limit=100&manual_only=true&user_id=${encodeURIComponent(userId)}`,
+          { headers: { ...auth } },
+        ),
+      ]);
+      if (!r1.ok) throw new Error(await r1.text());
+      if (!r2.ok) throw new Error(await r2.text());
+      const srows = (await r1.json()) as ProductListItem[];
+      const mrows = (await r2.json()) as ProductListItem[];
+      setData(Array.isArray(srows) ? srows : []);
+      const allManual = Array.isArray(mrows) ? mrows : [];
+      setManualDraft(allManual.filter((x) => !x.seller_shortlist_at));
+    } catch (e) {
+      setData(null);
+      setManualDraft(null);
+      setError(e instanceof Error ? e.message : "Erro ao carregar produtos.");
+    } finally {
+      setListsLoading(false);
+    }
+  }, [userId]);
+
   useEffect(() => {
     let cancelled = false;
     if (userId === undefined) {
@@ -82,6 +117,7 @@ export function MyProductsPage() {
     if (!userId) {
       queueMicrotask(() => {
         setData(null);
+        setManualDraft(null);
         setError(null);
         setSelected(new Set());
         setBulkMessage(null);
@@ -90,30 +126,17 @@ export function MyProductsPage() {
         cancelled = true;
       };
     }
-    queueMicrotask(() => setError(null));
     void (async () => {
-      try {
-        const auth = await getNexusAuthHeaders();
-        const r = await fetch(
-          `/api/nexus/product/list?limit=100&shortlist_only=true&user_id=${encodeURIComponent(userId)}`,
-          { headers: { ...auth } },
-        );
-        if (!r.ok) throw new Error(await r.text());
-        const rows = (await r.json()) as ProductListItem[];
-        if (cancelled) return;
-        setData(Array.isArray(rows) ? rows : []);
-      } catch (e) {
-        if (cancelled) return;
-        setData([]);
-        setError(e instanceof Error ? e.message : "Erro ao carregar produtos.");
-      }
+      await loadLists();
+      if (cancelled) return;
     })();
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, loadLists]);
 
   const rows = useMemo(() => data ?? [], [data]);
+  const manualRows = useMemo(() => manualDraft ?? [], [manualDraft]);
 
   const toggleSelected = useCallback((id: number) => {
     setSelected((prev) => {
@@ -142,21 +165,26 @@ export function MyProductsPage() {
           body: JSON.stringify({ in_shortlist: inShortlist }),
         });
         if (!r.ok) throw new Error(await r.text());
+        await loadLists();
         if (!inShortlist) {
-          setData((prev) => (prev ? prev.filter((x) => x.product_id !== productId) : prev));
           setSelected((prev) => {
             const n = new Set(prev);
             n.delete(productId);
             return n;
           });
         }
+        if (inShortlist) {
+          toast.success("Adicionado a favoritos.");
+        }
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Erro ao atualizar.");
+        const msg = e instanceof Error ? e.message : "Erro ao atualizar.";
+        setError(msg);
+        toast.error(msg);
       } finally {
         setShortlistBusyId(null);
       }
     },
-    [userId],
+    [userId, loadLists],
   );
 
   const runBulkGenerate = useCallback(async () => {
@@ -198,9 +226,26 @@ export function MyProductsPage() {
         lines.push(`Produto #${r.product_id}: ${r.error ?? "erro"}`);
       }
       setBulkMessage(lines.join("\n"));
+
+      if (json.ok > 0 && failed.length === 0) {
+        toast.success(`${json.ok} campanha(s) gerada(s).`);
+      } else if (json.ok > 0) {
+        toast.warning(`${json.ok}/${json.total} geradas; alguns itens falharam.`, {
+          description: failed
+            .slice(0, 3)
+            .map((r) => `#${r.product_id}: ${r.error ?? "erro"}`)
+            .join(" · "),
+        });
+      } else if (json.total > 0) {
+        toast.error("Nenhuma campanha gerada.", {
+          description: failed[0]?.error ?? "Ver mensagem abaixo.",
+        });
+      }
       if (json.ok > 0) clearSelection();
     } catch (e) {
-      setBulkMessage(e instanceof Error ? e.message : "Erro no lote.");
+      const msg = e instanceof Error ? e.message : "Erro no lote.";
+      setBulkMessage(msg);
+      toast.error(msg);
     } finally {
       setBulkLoading(false);
       setBulkTaskProgress(null);
@@ -212,11 +257,12 @@ export function MyProductsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Meus produtos</h1>
         <p className="text-sm text-muted-foreground">
-          Atalhos que escolhes em{" "}
-          <Link href="/produtos?tab=mining" className="font-medium text-primary underline-offset-4 hover:underline">
+          Atalhos vindos da mineração em{" "}
+          <Link href="/produtos" className="font-medium text-primary underline-offset-4 hover:underline">
             Produtos
           </Link>
-          . A <strong>geração em lote de campanhas</strong> usa só esta lista.
+          . Abaixo: favoritos para <strong>geração em lote</strong>; manuais ainda por favoritar aparecem na segunda
+          lista.
         </p>
       </div>
 
@@ -238,9 +284,9 @@ export function MyProductsPage() {
             </div>
           ) : !userId ? (
             <p className="text-sm text-muted-foreground">Inicia sessão para ver os atalhos.</p>
-          ) : error ? (
+          ) : error && data === null && !listsLoading ? (
             <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          ) : !data ? (
+          ) : data === null || listsLoading ? (
             <Skeleton className="h-40 w-full" />
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -265,6 +311,9 @@ export function MyProductsPage() {
                   >
                     {bulkLoading ? "A processar…" : `Gerar campanhas (${selected.size})`}
                   </Button>
+                  <Link href="/campaigns/new" className={buttonVariants({ variant: "default", size: "sm" })}>
+                    Nova campanha
+                  </Link>
                   <Link href="/campaigns" className={buttonVariants({ variant: "outline", size: "sm" })}>
                     Ver campanhas
                   </Link>
@@ -300,8 +349,50 @@ export function MyProductsPage() {
                 onToggleShortlist={onToggleShortlist}
                 shortlistBusyId={shortlistBusyId}
                 shortlistLabels={{ add: "Adicionar", remove: "Retirar" }}
+                showLaboratoryLink
               />
             </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex flex-wrap items-center gap-2">
+            Manuais (ainda não favoritos)
+            {manualDraft && userId ? (
+              <Badge variant="secondary" className="font-normal">
+                {manualRows.length}
+              </Badge>
+            ) : null}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {userId === undefined || !userId ? (
+            <p className="text-sm text-muted-foreground">Inicia sessão para ver produtos manuais.</p>
+          ) : data === null && listsLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : data === null ? (
+            <p className="text-sm text-muted-foreground">Indisponível até as listas carregarem com sucesso.</p>
+          ) : manualRows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nenhum produto só manual por adicionar aos favoritos. Cria SKU novo em{" "}
+              <Link href="/campaigns/new" className="font-medium text-primary underline-offset-4 hover:underline">
+                Nova campanha
+              </Link>
+              .
+            </p>
+          ) : (
+            <InventoryDataTable
+              data={manualRows}
+              selected={new Set()}
+              onToggle={() => {}}
+              selectionMode="none"
+              onToggleShortlist={onToggleShortlist}
+              shortlistBusyId={shortlistBusyId}
+              shortlistLabels={{ add: "Adicionar", remove: "Retirar" }}
+              showLaboratoryLink
+            />
           )}
         </CardContent>
       </Card>

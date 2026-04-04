@@ -6,6 +6,62 @@ Referência de mercado: plataformas como [WeDrop](https://wedrop.com.br/inscrica
 
 ---
 
+## Arquitetura de telas — contrato canónico (front-end)
+
+Este bloco é a **autoridade de domínio** para o Cursor e para qualquer agente: **não normalizar** rotas para “padrão de mercado” (`/inventory`, `/integrations`, etc.) se isso **quebrar** o que o repositório já fixou. Nomes de ficheiro em `web/src/app/(dashboard)/…` e **URLs abaixo** são a fonte de verdade.
+
+### Contrato de rotas e navegação
+
+| Rota | Componente principal | Domínio |
+|------|---------------------|---------|
+| `/dashboard` | `DashboardOverview` | Monitorização (métricas, oportunidades, MarginGuard, `ActivityFeed` / workers). |
+| `/produtos` | `ProductsPage` | **Mercado / mineração:** vitrine do que o sistema encontrou (AM-3 + mapeamento fornecedor AM-2). Ação típica: **adicionar ao atalho** (“Meus produtos”). |
+| `/meus-produtos` | `MyProductsPage` | **Inventário privado / triagem:** favoritos do lojista, **bulk** “Gerar campanhas”, remoção de favoritos; produtos manuais (quando aplicável) tratam-se **aqui**, não em `/produtos`. |
+| `/campaigns/new` | `CampaignNewPage` | **Laboratório:** copy, pecados, `MobilePreview`, `product_id` / `existing_product_id` na query. |
+| `/campaigns` | Lista + `CampaignsDataTable` | **Gestão:** campanhas persistidas, estados, sincronização / self-healing conforme backend. |
+| `/settings` | `SettingsPage` + `IntegrationChannelPanel` | **Integrações** (Meli, Shopee, Amazon). **Não** usar `/integrations` como rota canónica no menu. |
+| `/inventory` | — | **Apenas** `redirect("/produtos")`. Sem lógica de página. |
+
+Autenticação: `/login`, `/register`, `/forgot`. Detalhe: `/campaigns/[id]` para edição/visualização de uma campanha.
+
+### Checklist de implementação (contrato FE)
+
+**Legenda:** igual ao início deste doc — `[x]` = já está no repositório (comportamento verificável); `[ ]` = ainda falta ou está incompleto face ao contrato acima. Prefixo **FE-** = *front-end / navegação* (só esta secção).
+
+- [x] **FE-1** — Rotas canónicas no `AppSidebar` (`/dashboard`, `/produtos`, `/meus-produtos`, `/campaigns`, `/settings` como “Integrações”).
+- [x] **FE-2** — `/inventory` é só `redirect("/produtos")` (sem página de negócio).
+- [x] **FE-3** — `CampaignNewPage` aceita `product_id` ou `existing_product_id` na query (laboratório a partir de produto existente).
+- [x] **FE-4** — `/meus-produtos`: lista `shortlist_only`, checkboxes, bulk **Gerar campanhas** (fila/SSE), **Retirar** favorito, `InventoryDataTable`.
+- [x] **FE-5** — `/dashboard`: `ActivityFeed` integrado no `DashboardOverview` (ver também **AL-7**).
+- [x] **FE-6** — `/produtos`: **apenas** vitrine de mineração (`mined_only`); **sem** aba “Biblioteca manual”; **sem** CTA “Nova campanha”; legado `?tab=library` → `/meus-produtos`; `?tab=mining|mined` → `/produtos` limpo.
+- [x] **FE-7** — `/meus-produtos`: CTA **Nova campanha**; coluna **Laboratório** → `/campaigns/new?existing_product_id=…` via `InventoryDataTable` (`showLaboratoryLink`).
+- [x] **FE-8** — `/meus-produtos`: cartão **Manuais (ainda não favoritos)** (`manual_only` + filtro `!seller_shortlist_at`) com “Adicionar” + Laboratório.
+- [x] **FE-9** — Links internos para `/produtos` **sem** `?tab=` (ex.: dashboard; cópia em Meus produtos).
+- [x] **FE-10** — Toasts **Sonner** (`AppProviders`): favoritos em Produtos/Meus produtos; lote **Gerar campanhas**; lote **Publicar** em `/campaigns`. O `ActivityFeed` continua dependente de eventos **AL-*** no backend / Realtime.
+
+### Mapa de fluxo e botões (contrato visual)
+
+**Esteira:** mineração (mercado) → escolha (teu inventário) → campanha (laboratório + lista).
+
+1. **`/produtos`** — Objetivo: ver o que o robô classificou como oportunidade. **Ação principal:** adicionar aos “Meus produtos” (shortlist com `user_id`). **Evitar:** gerar campanha em massa ou “Nova campanha” como fluxo principal desta vitrine (isso é `/meus-produtos` / laboratório).
+2. **`/meus-produtos`** — Objetivo: decidir o que vira anúncio. **Ações individuais:** **Laboratório** → `/campaigns/new?existing_product_id=…` (ou `product_id` na query; ver `CampaignNewPage`). **Remover** = sair dos favoritos. **Bulk:** checkboxes + “Gerar campanhas” (Celery / filas já previstas no backend).
+3. **`/campaigns/new`** — Objetivo: refino humano + IA. Tabs/pecados, “Gerar com IA”, pré-visualização; publicação nos canais conforme integrações em `/settings`.
+4. **`/campaigns`** — Objetivo: frota na rua. Pausar/ativar, links para marketplaces, badges de estado (incl. alertas de margem / MarginGuard quando exposto na API).
+
+### Regras críticas (anti-erro para agentes)
+
+- **`/inventory`:** só redirect para `/produtos`; **não** implementar páginas ou pastas novas com lógica de negócio nessa URL.
+- **Componentes:** reutilizar `web/src/components/nexus/*` (`InventoryDataTable`, `CampaignsDataTable`, `ActivityFeed`, etc.). **Não** duplicar tabelas ou badges com outro nome sem extração explícita.
+- **Multi-tenancy:** ações de publicação, bulks e PATCH de inventário/shortlist devem continuar a transportar **`user_id` (Supabase)** / JWT alinhado ao FastAPI — não introduzir atalhos sem isolamento por tenant.
+- **Fluxo negocial preferencial:** `/produtos` → `/meus-produtos` → `/campaigns` (ou `/campaigns/new`). Entradas diretas no laboratório (URL) são exceção para power users, não desculpa para misturar “mercado global” com “meu inventário” na mesma UI.
+- **Feedback:** cliques pesados (“Gerar”, “Publicar”) devem ter feedback claro (toast e/ou progresso SSE); eventos relevantes devem alimentar **`ActivityFeed`** / logs quando o backend os emitir (**AL-*** / realtime).
+
+### Norte do produto (resumo)
+
+A estratégia é **mineração reversa:** o backend caça o que vende no BR; **`/produtos`** expõe a vitrine; **`/meus-produtos`** é onde o lojista **valida** o que é “seu”; **`/campaigns` + `/campaigns/new`** materializam copy de impacto e publicação. O diferencial cognitivo (pecados / selector) vive **no fluxo de campanha**, não em reinventar rotas.
+
+---
+
 ## Objetivo estratégico
 
 Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar URL” para **aceitar oportunidades já classificadas**, **publicar em lote** e **confiar na reposição automática de preço**, com **transparência** (feed de atividade em tempo real).
@@ -100,4 +156,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança · **AM-3** inclui registry `marketplace_spy` (N canais).
 
-Última revisão: **2026-04-03** — SSE para estado de tarefas Celery (API + `nexus-bulk-async`) documentado em **BP-1** / **UI-4**; **IMG-1** aponta para barra SSE em UI. `[ ]` mantém-se: deploy Supabase (AL-1…3, SEC-2), bucket IMG-2. **Próximo:** = evolução pós-MVP (proxy, IMG UI, ingest real AM/SH), sem anular entregas `[x]`.
+Última revisão: **2026-04-03** — checklist **FE-6…FE-10** fechado no código (vitrine só mineração, meus produtos + manuais, Sonner, links limpos); **FE-1…FE-10** todos `[x]`. Secção **Arquitetura de telas**: rotas, mapa de botões, regras anti-`/inventory`/`/integrations`, multi-tenancy. SSE para estado de tarefas Celery (API + `nexus-bulk-async`) documentado em **BP-1** / **UI-4**; **IMG-1** aponta para barra SSE em UI. `[ ]` mantém-se: deploy Supabase (AL-1…3, SEC-2), bucket IMG-2. **Próximo:** = evolução pós-MVP (proxy, IMG UI, ingest real AM/SH), sem anular entregas `[x]`.
