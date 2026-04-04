@@ -43,7 +43,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ## Fase 2 — Interface “fricção zero” (Next.js + Shadcn)
 
 - [x] **UI-1** — Integrações + publicação com overlay Supabase→env para **Meli**, **Amazon SP-API** e **Shopee** (`build_amazon_adapter_for_user`, `resolve_shopee_for_publish`); Shopee exige `access_token` em integrations ou `SHOPEE_ACCESS_TOKEN`. **Falta:** polish wizard multi-passo.
-- [ ] **UI-2** — **(parcial)** Cartão **MarginGuard (último pulso)** + oportunidades mineradas / Classificar (AM-4) + inventário com filtro minerados e badges cognitivos. **Falta:** vitrine rica (ações em lote dedicadas a oportunidades, stress scores) quando ingest AM-2/3 estiver ativo.
+- [ ] **UI-2** — **(parcial)** Cartão **MarginGuard (último pulso)** + **últimas publicações (margem)** (`GET /tenant/publications/recent`) + oportunidades mineradas / Classificar (AM-4) + inventário filtro minerados. **Falta:** vitrine rica (ações em lote dedicadas a oportunidades, stress scores) quando ingest AM-2/3 estiver ativo.
 - [x] **UI-3** — TanStack Table + filtro + ordenação em inventário e campanhas; checkboxes e bulk mantidos. **Opcional:** CTA “Nexus Flash Publish” / polish visual extra.
 - [x] **UI-4** — Barra com **%** na fila Celery (`progress`/`current`/`total` em `GET /tasks/{id}` + `onProgress` no front); pedido síncrono mantém indeterminado. **Opcional:** SSE em vez de poll.
 
@@ -104,4 +104,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — SH-3: `listing_prices` em `publications` + `GET /tenant/publications/recent`; Alembic 007. SH-2/3 ainda parciais (preço live marketplace).
+Última atualização: **2026-04-03** — Dashboard: cartão últimas publicações + margem; SH-3 listing snapshot + endpoint (Alembic 007). SH-2/3 parciais (preço live).

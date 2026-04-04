@@ -83,6 +83,26 @@ type MarginGuardLast = {
   margin_policy_violations: number | null;
 };
 
+type PublicationRecentRow = {
+  publication_id: number;
+  campaign_id: number;
+  product_id: number;
+  marketplace: string;
+  marketplace_listing_id?: string | null;
+  url?: string | null;
+  success: boolean;
+  created_at?: string | null;
+  cost_usd: number;
+  listing_prices?: Record<string, number> | null;
+  implied_margin_pct_usd?: number | null;
+  below_margin_threshold?: boolean | null;
+};
+
+type TenantPublicationsRecent = {
+  threshold_pct: number;
+  rows: PublicationRecentRow[];
+};
+
 function formatDayLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
@@ -100,6 +120,8 @@ export function DashboardOverview() {
   const [cognitiveBusyId, setCognitiveBusyId] = useState<number | null>(null);
   const [marginGuard, setMarginGuard] = useState<MarginGuardLast | null>(null);
   const [marginGuardReady, setMarginGuardReady] = useState(false);
+  const [pubsRecent, setPubsRecent] = useState<TenantPublicationsRecent | null>(null);
+  const [pubsRecentErr, setPubsRecentErr] = useState<string | null>(null);
   const { logs, error } = useNexusRealtime(userId);
   const showStatsSkeleton = Boolean(userId && summary === null && !statsError);
   const showChartSkeleton = Boolean(userId && dailyMetrics === null && !statsError);
@@ -264,6 +286,42 @@ export function DashboardOverview() {
     };
   }, [userId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) {
+      queueMicrotask(() => {
+        setPubsRecent(null);
+        setPubsRecentErr(null);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    void (async () => {
+      try {
+        const auth = await getNexusAuthHeaders();
+        const q = `user_id=${encodeURIComponent(userId)}&limit=8`;
+        const res = await fetch(`/api/nexus/tenant/publications/recent?${q}`, { headers: { ...auth } });
+        if (!res.ok) throw new Error(await res.text());
+        const j = (await res.json()) as TenantPublicationsRecent;
+        if (cancelled) return;
+        setPubsRecentErr(null);
+        setPubsRecent(
+          j && typeof j.threshold_pct === "number" && Array.isArray(j.rows)
+            ? j
+            : { threshold_pct: 15, rows: [] },
+        );
+      } catch (e) {
+        if (cancelled) return;
+        setPubsRecent(null);
+        setPubsRecentErr(e instanceof Error ? e.message : "Erro ao carregar publicações.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   async function classifyMinedProduct(productId: number) {
     if (!userId) return;
     setCognitiveBusyId(productId);
@@ -380,6 +438,84 @@ export function DashboardOverview() {
                 {marginGuard.preview_rows.length} campanha(s) na pré-visualização deste utilizador.
               </p>
             ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {userId ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Últimas publicações (margem)</CardTitle>
+            <CardDescription>
+              Snapshot de preços listados no publish (<code className="text-xs">listing_prices</code>) vs custo ·
+              limiar {pubsRecent != null ? `${pubsRecent.threshold_pct}%` : "—"} · SH-3
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {pubsRecentErr ? (
+              <p className="text-sm text-destructive whitespace-pre-wrap">{pubsRecentErr}</p>
+            ) : pubsRecent === null ? (
+              <div className="space-y-2">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            ) : pubsRecent.rows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Sem publicações na base. Após publicares com persistência, aparecem aqui com margem implícita USD.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {pubsRecent.rows.map((r) => (
+                  <li
+                    key={r.publication_id}
+                    className="flex flex-col gap-1 rounded-lg border border-border/60 px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">
+                        {r.marketplace}
+                        <span className="text-muted-foreground font-normal">
+                          {" "}
+                          · campanha #{r.campaign_id} · produto #{r.product_id}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {r.created_at
+                          ? new Date(r.created_at).toLocaleString("pt-BR", {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })
+                          : "—"}
+                        {r.success ? "" : " · falhou"}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {r.implied_margin_pct_usd != null ? (
+                        <Badge
+                          variant={r.below_margin_threshold ? "destructive" : "secondary"}
+                          className="tabular-nums"
+                        >
+                          {r.implied_margin_pct_usd.toFixed(1)}% margem
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-xs">
+                          USD list — (sem snapshot)
+                        </Badge>
+                      )}
+                      {r.url ? (
+                        <Link
+                          href={r.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-primary underline-offset-2 hover:underline"
+                        >
+                          Anúncio
+                        </Link>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       ) : null}
