@@ -16,7 +16,7 @@ Sistema de dropshipping automatizado focado em geração de desejo inconsciente 
 - Rotas agrupadas: `(auth)` (login, registo, recuperação), `(dashboard)` com **sidebar** retrátil (Dashboard, Meus produtos, Campanhas, Integrações).
 - Campanhas: **`/campaigns/new`** cria nova campanha; **`/campaigns/[id]`** abre campanha existente.
 - **Proxy** `/api/nexus/*` → FastAPI (evita CORS); no Docker definir `NEXUS_API_INTERNAL_URL=http://api:8000`.
-- **Supabase** (Auth + Postgres + RLS): SQL em [`docs/supabase/nexus_saas.sql`](docs/supabase/nexus_saas.sql) e blueprint em [**`docs/SAAS.md`**](docs/SAAS.md).
+- **Supabase** (Auth + Postgres + RLS): SQL em [`docs/supabase/nexus_saas.sql`](docs/supabase/nexus_saas.sql) e blueprint em [**`docs/SAAS.md`**](docs/SAAS.md) (inclui **admin da plataforma** e painel de configuração operacional).
 - **Roadmap** (auto-mining, bulk publish, self-healing, feed Realtime): [**`docs/ROADMAP_AUTOMATION.md`**](docs/ROADMAP_AUTOMATION.md).
 
 ## 🚀 Setup Rápido
@@ -30,6 +30,16 @@ cp .env.example .env
 # Editar com suas chaves
 nano .env
 ```
+
+### Administrador da plataforma (primeira vez)
+
+Quem pode ver **Definições → Administração do sistema** (`/settings`) e alterar toggles `NEXUS_*` na base é quem tem **`profiles.is_platform_admin = true`** no Supabase. Não se define no `.env`: corre no **SQL Editor** (ou `psql`), depois de existir o utilizador e a linha em `profiles` (registo + trigger `handle_new_user`):
+
+```sql
+UPDATE public.profiles SET is_platform_admin = true WHERE email = 'teu@email.com';
+```
+
+Detalhes e lista de chaves editáveis: [**`docs/SAAS.md`**](docs/SAAS.md) (secção sobre `is_platform_admin` e `system_runtime_settings`). Migração: `alembic upgrade head` (revisão `011_system_runtime_settings`).
 
 ### 2. Escolher o Ambiente
 

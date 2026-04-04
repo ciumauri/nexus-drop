@@ -47,7 +47,7 @@ web/src/
 1. **Dashboard** — `StatsCards` (mock), **AreaChart** (Recharts), lista **RecentCampaigns** (mock).
 2. **Nova campanha** (`/campaigns/new`) — formulário vazio; URL AliExpress, **Skeleton** durante `POST`, **Tabs** por cada um dos 7 pecados (`LUXURIA` … `PREGUICA`), **SinSelector**, **MobilePreview**.
 3. **Campanha existente** (`/campaigns/[id]`) — leitura da campanha persistida, com copies e prompts, sem misturar com o fluxo de criação.
-4. **Integrações** — `Tabs` Meli / Amazon / Shopee, inputs tipo password, botão **Testar conexão** (placeholder até ligar à API).
+4. **Definições** (`/settings`) — **Integrações** (Meli / Amazon / Shopee) e, para quem tem **`profiles.is_platform_admin`**, **Administração do sistema** (configuração operacional `NEXUS_*` na base, sem expor segredos no browser).
 
 ## Variáveis de ambiente
 
@@ -73,6 +73,32 @@ Depois das migrações, cole no **SQL Editor**:
 - [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql)
 
 Cria `profiles`, `integrations`, políticas RLS e trigger em `auth.users`. **Não** define `campaigns`: essa tabela é a do Alembic.
+
+A coluna **`profiles.is_platform_admin`** (boolean, defeito `false`) indica quem pode abrir **Definições → Administração do sistema** no front e chamar os endpoints `GET/PUT /tenant/admin/*` na API. A migração Alembic **`011_system_runtime_settings`** cria a tabela `system_runtime_settings` e adiciona `is_platform_admin` se `public.profiles` já existir; em bases novas, o script `nexus_saas.sql` já inclui a coluna na `CREATE TABLE`.
+
+### Onde defines o utilizador admin
+
+Não há ecrã de “promover admin” no produto: defines **uma vez** no Postgres (Supabase **SQL Editor** ou `psql` com `DATABASE_URL`):
+
+```sql
+-- Por email (o utilizador tem de já ter registo / linha em profiles)
+UPDATE public.profiles
+SET is_platform_admin = true
+WHERE email = 'teu-email@exemplo.com';
+
+-- Ou por id (uuid de auth.users / profiles.id)
+UPDATE public.profiles
+SET is_platform_admin = true
+WHERE id = '00000000-0000-0000-0000-000000000000'::uuid;
+```
+
+Confirmação:
+
+```sql
+SELECT id, email, is_platform_admin FROM public.profiles WHERE is_platform_admin = true;
+```
+
+Depois de iniciares sessão com esse utilizador, em **`/settings`** aparece o separador **Administração do sistema**, onde podes editar toggles e limiares operacionais (`NEXUS_*` gravados em `system_runtime_settings`). **Segredos** (chaves API, URLs de infra) continuam no `.env`; vê [`.env.example`](../.env.example) na raiz.
 
 ## Roadmap de automação (produto)
 
