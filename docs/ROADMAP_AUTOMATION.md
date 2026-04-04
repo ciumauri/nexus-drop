@@ -24,7 +24,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### B. Publicação em lote (bulk push)
 
-- [x] **BP-1** — Serviços bulk + FastAPI (`run_bulk_for_products`, `run_publish_bulk_for_user`); Celery + Redis; bulk async + `GET /tasks/{id}`; idempotência; `bulk_idempotency.py`, `task_owner_store`.
+- [x] **BP-1** — Serviços bulk + FastAPI (`run_bulk_for_products`, `run_publish_bulk_for_user`); Celery + Redis; bulk async + `GET /tasks/{id}` + **SSE** `GET /tasks/{id}/events` (`text/event-stream`, `NEXUS_TASK_SSE_MAX_SEC`, `X-Accel-Buffering: no`, `is_disconnected` no loop); respostas 202 com `stream_path` + `poll_path`; idempotência; `bulk_idempotency.py`, `task_owner_store`. **Web:** `nexus-bulk-async.ts` — consumo SSE via `fetch` (Bearer), reconexão com backoff, **GET final** após evento `TIMEOUT` (evita falso “limbo” por race com o corte da sessão).
 - [x] **BP-2** — `ThreadPoolExecutor` nos bulks; `NEXUS_BULK_CONCURRENCY`; um `NexusOrchestrator` por thread na geração.
 - [x] **BP-3** — Adaptadores Meli / Amazon / Shopee em publish (`PublishCampaignUseCase`, `nexus_runtime`).
 - [x] **BP-4** — `POST /campaign/bulk`, `/campaign/publish/bulk` + async, validação Pydantic, idempotência.
@@ -45,13 +45,13 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [x] **UI-1** — Integrações + overlay Supabase→env (Meli, Amazon SP-API, Shopee). **Próximo:** wizard multi-passo polido.
 - [x] **UI-2** — Dashboard: MarginGuard, publicações recentes, oportunidades (classificar, lote, gerar campanha), inventário minerados, `GET /product/{id}` + nova campanha com `existing_product_id`. **Próximo:** stress scores / vitrine rica quando ingest AM real estiver activo.
 - [x] **UI-3** — TanStack Table: filtro, ordenação, checkboxes, bulk (inventário + campanhas).
-- [x] **UI-4** — Barra % Celery (`GET /tasks/{id}` + `onProgress`). *Opcional:* SSE.
+- [x] **UI-4** — Barra % Celery em bulks: progresso via **SSE** (`stream_path` → `/api/nexus/tasks/.../events`) com `onProgress`; estado pontual mantém-se em `GET /tasks/{id}` (poll manual / diagnóstico). Timeout de sessão documentado: `NEXT_PUBLIC_NEXUS_TASK_SSE_MAX_SEC` alinhado ao API. **Próximo:** mesma UX no fluxo **IMG async** (detalhe de campanha), reaproveitando o padrão de `task_id` + SSE.
 
 ---
 
 ## Fase 3 — Imagens com IA
 
-- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`. **Próximo:** idempotência / barra UI no detalhe da campanha.
+- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`; 202 já expõe `stream_path` como os outros async. **Próximo:** idempotência / **barra UI + SSE** no detalhe da campanha (paridade com UI-4).
 - [x] **IMG-2** — `supabase_campaign_image_storage` + env `NEXUS_IMAGE_STORAGE_UPLOAD=1`; upload após DALL·E; DDL [`docs/supabase/storage_campaign_images.sql`](./supabase/storage_campaign_images.sql). **Próximo:** bucket privado + signed URLs / limpeza TTL.
 - [x] **IMG-3** — UI: gerar DALL·E + pré-visualização; **`strategy_config.cover_image_sin`** + `PATCH /campaign/by-id/{id}`; publish (bulk/ORM) ordena imagens com capa. **Próximo:** crop + mais campos de media pack.
 
@@ -87,11 +87,12 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Ordem sugerida (equipa / Cursor)
 
-1. AL-1 → AL-3 no Supabase; depois fechar AL-4 segundo o teu critério de eventos.
-2. BP-5 se quiseres hardening antes de escala.
-3. SH-2 / SH-3 produção; AM-2 / AM-3 / AM-5 produção.
-4. UI-2 polish; reforçar IMG-2 (signed URLs / bucket privado) se necessário.
-5. SEC-2 / SEC-3.
+1. AL-1 → AL-3 no Supabase; validar feed **Realtime** com o que a UI já consome.
+2. **Produção / edge:** se houver Nginx (ou similar) à frente da API, confirmar streaming — ex. `proxy_buffering off` no *location* que sirva `GET /tasks/*/events` (o API já envia `X-Accel-Buffering: no`; Cloudflare em modo “proxy only” costuma respeitar, mas vale smoke test).
+3. **UI:** barra de progresso + SSE no fluxo **IMG async** (reutilizar contrato `task_id` + `stream_path`; extrair helper partilhado a partir de `nexus-bulk-async.ts` se fizer sentido).
+4. BP-5 se quiseres mais hardening antes de escala; SH-2 / SH-3 e AM-2 / AM-3 / AM-5 em produção quando passes de stub.
+5. UI-2 polish; IMG-2 (signed URLs / bucket privado) se necessário.
+6. SEC-2; extensões SEC-3 (métricas / lucro) quando tiveres APIs de vendas.
 
 ---
 
@@ -99,4 +100,4 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 - **AM** = Auto-mining · **BP** = Bulk publish · **SH** = Self-healing · **UI** = Interface · **IMG** = Imagens · **AL** = Activity log · **SEC** = Segurança
 
-Última atualização: **2026-04-03** — `[x]` alinhado ao código no repo; `[ ]` = deploy Supabase (AL-1…3, SEC-2, bucket IMG-2); **Próximo:** = hardening/produção sem apagar o que já foi entregue.
+Última revisão: **2026-04-03** — SSE para estado de tarefas Celery (API + `nexus-bulk-async`) documentado em **BP-1** / **UI-4**; **IMG-1** aponta para barra SSE em UI. `[ ]` mantém-se: deploy Supabase (AL-1…3, SEC-2), bucket IMG-2. **Próximo:** = evolução pós-MVP (proxy, IMG UI, ingest real AM/SH), sem anular entregas `[x]`.
