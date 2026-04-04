@@ -23,6 +23,11 @@ export type CampaignGenerateResponse = {
     string,
     {
       url?: string;
+      dalle_temporary_url?: string;
+      storage_bucket?: string;
+      storage_path?: string;
+      stored_at?: string;
+      storage_error?: string;
       revised_prompt?: string;
       model?: string;
       size?: string;

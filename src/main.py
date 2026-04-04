@@ -52,6 +52,9 @@ from src.Infrastructure.AI.openai_image_service import (
     generate_images_for_prompts,
     is_openai_image_configured,
 )
+from src.Infrastructure.External.supabase_campaign_image_storage import (
+    enrich_stamped_images_with_storage,
+)
 
 app = FastAPI(
     title="Nexus Drop Global API",
@@ -1081,7 +1084,7 @@ def generate_campaign_images(
     authorization: Annotated[Optional[str], Header()] = None,
     user_id: Optional[str] = None,
 ):
-    """IMG-1: gera imagens DALL·E a partir de `image_prompts` gravados na campanha."""
+    """Gera imagens (DALL·E) a partir de `image_prompts`; opcional IMG-2 grava no Storage."""
     uid = resolve_user_id_optional_jwt(authorization, user_id)
     if not is_openai_image_configured():
         raise HTTPException(
@@ -1126,6 +1129,11 @@ def generate_campaign_images(
 
         now = datetime.now(timezone.utc).isoformat()
         stamped = {k: {**v, "generated_at": now} for k, v in ok.items()}
+        stamped = enrich_stamped_images_with_storage(
+            user_id=uid,
+            campaign_id=campaign_id,
+            stamped=stamped,
+        )
         updated = cr.merge_generated_images(
             campaign_id=campaign_id,
             user_id=uid,
