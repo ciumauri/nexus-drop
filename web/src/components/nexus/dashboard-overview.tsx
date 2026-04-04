@@ -676,10 +676,20 @@ export function DashboardOverview() {
       <Card>
         <CardHeader>
           <CardTitle>Oportunidades mineradas</CardTitle>
-          <CardDescription>
-            Tabela <code className="text-xs">opportunities</code> (AM-5) quando existir; senão produtos com{" "}
-            <code className="text-xs">source</code>. Classificação em <code className="text-xs">cognitive_selection</code>{" "}
-            — AM-4. Seleção em lote (aceitar/dispensar) quando houver linhas da fila.
+          <CardDescription className="space-y-2">
+            <p>
+              Fila rápida (aceitar / dispensar / classificar). O <strong>catálogo completo</strong> de produtos —
+              incluindo todas as linhas mineradas — está na área{" "}
+              <Link href="/produtos?tab=mined" className="font-medium text-primary underline-offset-4 hover:underline">
+                Produtos → Minerados
+              </Link>
+              .
+            </p>
+            <p>
+              Tabela <code className="text-xs">opportunities</code> (AM-5) quando existir; senão produtos com{" "}
+              <code className="text-xs">source</code>. Classificação em{" "}
+              <code className="text-xs">cognitive_selection</code> — AM-4.
+            </p>
           </CardDescription>
         </CardHeader>
         <CardContent>

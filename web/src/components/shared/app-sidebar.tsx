@@ -25,7 +25,7 @@ import { UserButton } from "@/components/shared/user-button";
 
 const nav = [
   { href: "/dashboard", title: "Dashboard", icon: LayoutDashboard },
-  { href: "/inventory", title: "Meus produtos", icon: Package },
+  { href: "/produtos", title: "Produtos", icon: Package },
   { href: "/campaigns", title: "Campanhas", icon: Megaphone },
   { href: "/settings", title: "Integrações", icon: Settings2 },
 ];
