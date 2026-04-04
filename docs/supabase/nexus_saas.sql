@@ -10,7 +10,7 @@
 -- NÃO recrie aqui uma tabela "campaigns": o modelo oficial é o do Alembic (integer id,
 -- product_id, copies JSON, …). Uma segunda definição quebraria o banco.
 --
--- SEC-2: rever policies em produção e credenciais em `integrations.settings` (ideal: Vault).
+-- SEC-2: pós-apply — checklist em docs/supabase/README.md (credenciais em integrations.settings, Vault ideal).
 
 create extension if not exists "uuid-ossp";
 
@@ -36,6 +36,11 @@ create table if not exists public.integrations (
 
 alter table public.profiles enable row level security;
 alter table public.integrations enable row level security;
+
+drop policy if exists "profiles_select_own" on public.profiles;
+drop policy if exists "profiles_update_own" on public.profiles;
+drop policy if exists "profiles_insert_own" on public.profiles;
+drop policy if exists "integrations_all_own" on public.integrations;
 
 create policy "profiles_select_own" on public.profiles
   for select using (auth.uid() = id);

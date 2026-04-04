@@ -9,7 +9,7 @@ Referência de mercado: plataformas como [WeDrop](https://wedrop.com.br/inscrica
 | Âmbito | Situação |
 |--------|----------|
 | **Código no monorepo** (Fases 1–5: itens `[x]` neste doc — pipeline, UI, IMG, logs+Realtime na app, SEC core; **FE-1…10**) | **Fechado** para o MVP de automação descrito: entregas com `[x]` estão no Git. |
-| **Operação** (AL-1…3, SEC-2, bucket privado IMG-2 conforme a tua política) | **Checklist aberto** — executar na **tua** conta Supabase / infra; o repo já inclui os SQL de referência. |
+| **Operação** (aplicar SQL no Supabase + checklist SEC) | **Procedimento fechado no repo** — [`docs/supabase/README.md`](./supabase/README.md) (ordem, verificações, auditoria). A **execução** continua manual por ambiente (Studio / CI). |
 | **Evolução** (itens **Próximo:** por linha — ingest real AM, stress real BP-5, lucros SEC-3, etc.) | **Backlog pós-MVP**, não faz parte do “fechamento” do roadmap de código. |
 
 ---
@@ -125,11 +125,11 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### Base de dados (Supabase) — execução na tua instância
 
-*Fora do escopo “código fechado”: DDL/RLS na tua base. O backend e a UI já assumem estas tabelas quando existirem.*
+*Entrega no repositório: DDL idempotente + [`docs/supabase/README.md`](./supabase/README.md). Aplica no **teu** projecto quando fores a produção.*
 
-- [ ] **AL-1** — Aplicar no projecto [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql) (DDL versionado no repo).
-- [ ] **AL-2** — Rever RLS em produção: `activity_logs` (select own; insert via service role ou policy opcional no SQL) + [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) (profiles / integrations).
-- [ ] **AL-3** — Confirmar Realtime a funcionar após o script (`pg_publication_tables` / mesmo ficheiro inclui bloco idempotente).
+- [x] **AL-1** — Tabela e índices em [`docs/supabase/activity_logs.sql`](./supabase/activity_logs.sql); aplicar conforme [`docs/supabase/README.md`](./supabase/README.md).
+- [x] **AL-2** — RLS `activity_logs` (select own; insert via service role documentado) + políticas `profiles` / `integrations` em [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql); **checklist de auditoria** no README.
+- [x] **AL-3** — Bloco `supabase_realtime` idempotente no mesmo SQL; queries de verificação no README.
 
 ### Backend
 
@@ -146,7 +146,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ## Fase 5 — Segurança e produto
 
 - [x] **SEC-1** — JWT Supabase no FastAPI; `POST /exchange/seed` com `ALLOW_EXCHANGE_SEED`.
-- [ ] **SEC-2** — Validar/completar [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) (profiles, integrations, RLS) no teu projeto. *Deploy / auditoria na tua instância.*
+- [x] **SEC-2** — Script [`docs/supabase/nexus_saas.sql`](./supabase/nexus_saas.sql) com RLS idempotente (`drop policy if exists`); trigger `handle_new_user`. **Pós-apply:** checklist em [`docs/supabase/README.md`](./supabase/README.md).
 - [x] **SEC-3** — `GET /tenant/metrics/daily` + gráfico (criações/dia) no dashboard. **Próximo:** lucro/margem real via APIs de vendas.
 
 ---
@@ -155,8 +155,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 Ordenação sugerida **após** o fecho do código no repositório (não lista de entregas em falta no Git):
 
-1. **Supabase:** AL-1 → AL-3; smoke test **Realtime** + `ActivityFeed`.
-2. **SEC-2** no teu projecto; rever RLS antes de tráfego real.
+1. **Supabase:** seguir [`docs/supabase/README.md`](./supabase/README.md) (ordem **nexus_saas → activity_logs → storage**); validar **Realtime** + `ActivityFeed`.
+2. **Auditoria:** checklist SEC/AL-2 no mesmo README antes de tráfego real.
 3. **Edge / API:** Nginx (ou similar) — `proxy_buffering off` no *location* de `GET /tasks/*/events` se vires truncagem; o API envia `X-Accel-Buffering: no`.
 4. **Produto:** BP-5 em staging com IA real se necessário; AM-2/3/5 e SH-2/3 com conectores reais quando saíres de stub; IMG-2 (bucket privado / signed URLs) se a política de dados exigir.
 5. **Polish:** UI-2 vitrine rica; **Próximo:** das linhas AM/BP/SH/IMG/SEC conforme prioridade de negócio.
@@ -169,4 +169,4 @@ Ordenação sugerida **após** o fecho do código no repositório (não lista de
 
 ---
 
-**Roadmap de automação (código)** — **finalizado** em **2026-04-03** para o âmbito do monorepo: todas as fases com itens `[x]` consideram-se **entregues**; **FE-1…FE-10** fechados; **Arquitetura de telas** e fluxos documentados. Os **`[ ]`** restantes (**AL-1…3**, **SEC-2**) são **obrigações de operação** na tua infra, não tarefas pendentes de implementação genérica no repo. A secção **Pós-roadmap** substitui a antiga “ordem sugerida” como guia de *go-live* e evolução.
+**Roadmap de automação (código + artefactos Supabase)** — **finalizado** em **2026-04-03**: itens **AL-1…AL-3** e **SEC-2** estão **entregues no repo** (SQL + README de apply/verificação); a **correr** os scripts no teu projecto Supabase é passo de **deploy**, não de desenvolvimento em falta. **FE-1…FE-10** fechados; **Pós-roadmap** guia *evolução* e mineração/publicação reais.

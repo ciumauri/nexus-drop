@@ -1,6 +1,6 @@
 -- Trilha de auditoria / feed de atividade (Nexus automação)
 -- Executar no SQL Editor do Supabase após rever RLS e Realtime.
--- Ver docs/ROADMAP_AUTOMATION.md (fase AL-*).
+-- Ver docs/ROADMAP_AUTOMATION.md (fase AL-*) e docs/supabase/README.md (ordem de apply).
 
 create table if not exists public.activity_logs (
   id uuid primary key default gen_random_uuid(),
@@ -17,6 +17,7 @@ create index if not exists activity_logs_user_id_created_at_idx
 alter table public.activity_logs enable row level security;
 
 -- Leitura: só o próprio utilizador
+drop policy if exists "activity_logs_select_own" on public.activity_logs;
 create policy "activity_logs_select_own"
   on public.activity_logs
   for select
