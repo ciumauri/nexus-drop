@@ -44,3 +44,27 @@ def test_images_generate_async_accepted(client):
     assert body["task_id"] == "task-img-1"
     assert "/tasks/" in body["poll_path"]
     assert body.get("stream_path", "").endswith("/events")
+
+
+def test_images_generate_async_reuses_task_when_mapped(client, monkeypatch):
+    monkeypatch.setattr(
+        "src.main.lookup_bulk_task_id",
+        lambda **kwargs: "task-reuse-img",
+    )
+    called = []
+
+    def delay_should_not_run(*_a, **_k):
+        called.append(1)
+        raise AssertionError("delay não deve ser chamado quando há task existente")
+
+    monkeypatch.setattr("src.main.campaign_images_task.delay", delay_should_not_run)
+    r = client.post(
+        "/campaign/by-id/42/images/generate/async",
+        json={},
+        params={"user_id": "u1"},
+    )
+    assert r.status_code == 202
+    assert called == []
+    body = r.json()
+    assert body["task_id"] == "task-reuse-img"
+    assert body.get("reused") is True

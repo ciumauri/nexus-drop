@@ -51,7 +51,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ## Fase 3 — Imagens com IA
 
-- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`; 202 com `stream_path`; **UI** consome SSE no detalhe da campanha; worker reporta **PROGRESS** (`current`/`total`/`progress`) por gatilho DALL·E. **Próximo:** idempotência no POST IMG.
+- [x] **IMG-1** — `POST .../images/generate` síncrono + **`.../images/generate/async`** (Celery `nexus.campaign_images`); `campaign_images_job` + `OPENAI_API_KEY` / `NEXUS_DALLE_*`; 202 com `stream_path`; **idempotência** Redis (`Idempotency-Key` + fingerprint `campaign_images`, mesmos TTL que bulk); **UI** consome SSE + chave por clique; worker reporta **PROGRESS** por gatilho DALL·E.
 - [x] **IMG-2** — `supabase_campaign_image_storage` + env `NEXUS_IMAGE_STORAGE_UPLOAD=1`; upload após DALL·E; DDL [`docs/supabase/storage_campaign_images.sql`](./supabase/storage_campaign_images.sql). **Próximo:** bucket privado + signed URLs / limpeza TTL.
 - [x] **IMG-3** — UI: gerar DALL·E + pré-visualização; **`strategy_config.cover_image_sin`** + `PATCH /campaign/by-id/{id}`; publish (bulk/ORM) ordena imagens com capa. **Próximo:** crop + mais campos de media pack.
 

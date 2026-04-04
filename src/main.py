@@ -37,6 +37,7 @@ from src.Infrastructure.celery_tasks import (
 )
 from src.Infrastructure.bulk_idempotency import (
     campaign_bulk_fingerprint,
+    campaign_images_fingerprint,
     lookup_bulk_task_id,
     normalize_idempotency_key,
     publish_bulk_fingerprint,
@@ -1225,6 +1226,10 @@ def generate_campaign_images_async(
     campaign_id: int,
     body: GenerateCampaignImagesBody = GenerateCampaignImagesBody(),
     authorization: Annotated[Optional[str], Header()] = None,
+    idempotency_key: Annotated[
+        Optional[str],
+        Header(alias="Idempotency-Key", convert_underscores=False),
+    ] = None,
     user_id: Optional[str] = None,
 ):
     """Enfileira geração DALL·E (vários gatilhos podem demorar). Estado: GET /tasks/{task_id} ou SSE GET /tasks/{task_id}/events."""
@@ -1234,13 +1239,31 @@ def generate_campaign_images_async(
             status_code=503,
             detail="OPENAI_API_KEY não configurada na API.",
         )
+    idem = normalize_idempotency_key(idempotency_key)
     sins_arg = list(body.sins) if body.sins else None
+    fp = campaign_images_fingerprint(uid, campaign_id, sins_arg)
+    existing = lookup_bulk_task_id(
+        user_id=uid,
+        kind="campaign_images",
+        idempotency_key=idem,
+        body_fingerprint=fp,
+    )
+    if existing:
+        task_owner_set(existing, uid)
+        return _task_accepted(existing, reused=True)
     ar = campaign_images_task.delay(uid, campaign_id, sins_arg)
     if not task_owner_set(ar.id, uid):
         raise HTTPException(
             status_code=503,
             detail="Fila indisponível (REDIS_URL ou Redis). Use POST síncrono.",
         )
+    store_bulk_task_mapping(
+        user_id=uid,
+        kind="campaign_images",
+        task_id=ar.id,
+        idempotency_key=idem,
+        body_fingerprint=fp,
+    )
     return _task_accepted(ar.id)
 
 

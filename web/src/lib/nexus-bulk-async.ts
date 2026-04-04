@@ -354,9 +354,11 @@ export async function postCampaignImagesGenerateWithQueue(options: {
   headers: Record<string, string>;
   userId: string;
   body?: { sins?: string[] };
+  /** Opcional: reenvios com o mesmo valor reutilizam task_id no Redis (TTL idempotência / fingerprint). */
+  idempotencyKey?: string;
   onProgress?: (snap: BulkTaskPollSnapshot) => void;
 }): Promise<CampaignImagesJobResult> {
-  const { campaignId, headers, userId, body = {}, onProgress } = options;
+  const { campaignId, headers, userId, body = {}, idempotencyKey, onProgress } = options;
   const auth = { ...headers };
   const q = `user_id=${encodeURIComponent(userId)}`;
   const base = `/api/nexus/campaign/by-id/${campaignId}/images/generate`;
@@ -365,6 +367,7 @@ export async function postCampaignImagesGenerateWithQueue(options: {
     "Content-Type": "application/json",
     ...auth,
   };
+  if (idempotencyKey) reqHeaders["Idempotency-Key"] = idempotencyKey;
 
   let res = await fetch(`${base}/async?${q}`, {
     method: "POST",

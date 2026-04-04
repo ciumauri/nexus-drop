@@ -64,6 +64,18 @@ def publish_bulk_fingerprint(
     return hashlib.sha256(b).hexdigest()
 
 
+def campaign_images_fingerprint(
+    user_id: str,
+    campaign_id: int,
+    sins: Optional[List[str]],
+) -> str:
+    """Mesma normalização que o async task: `sins` None ou vazio → todas as chaves elegíveis."""
+    norm = sorted(sins) if sins else None
+    payload = {"user_id": user_id, "campaign_id": campaign_id, "sins": norm}
+    b = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(b).hexdigest()
+
+
 def _idem_key_hash(idem: str) -> str:
     return hashlib.sha256(idem.encode("utf-8")).hexdigest()[:32]
 

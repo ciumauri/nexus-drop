@@ -19,6 +19,7 @@ import {
   type CopyVariant,
 } from "@/lib/campaign-generate-types";
 import {
+  newBulkIdempotencyKey,
   postCampaignImagesGenerateWithQueue,
   type BulkTaskPollSnapshot,
 } from "@/lib/nexus-bulk-async";
@@ -252,6 +253,7 @@ export default function CampaignDetailPage() {
         campaignId,
         headers: auth,
         userId,
+        idempotencyKey: newBulkIdempotencyKey(),
         onProgress: applyImgGenProgress,
       });
       setData((prev) => {
