@@ -133,6 +133,14 @@ class GenerateCampaignImagesResponse(BaseModel):
     generated: Dict[str, Any] = Field(default_factory=dict)
     errors: Dict[str, str] = Field(default_factory=dict)
 
+
+class CampaignPatchBody(BaseModel):
+    cover_image_sin: Optional[str] = Field(
+        default=None,
+        description="IMG-3: pecado cuja imagem gerada é capa no publish; null remove.",
+    )
+
+
 class CampaignListItem(BaseModel):
     campaign_id: int
     persisted_at: Optional[str] = None
@@ -1154,6 +1162,59 @@ def generate_campaign_images(
             campaign_id=campaign_id,
             generated=stamped,
             errors=errors,
+        )
+    finally:
+        db.close()
+
+
+@app.patch("/campaign/by-id/{campaign_id}", response_model=CampaignResponse)
+def patch_campaign_by_id(
+    campaign_id: int,
+    body: CampaignPatchBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Actualiza campos de campanha (ex.: capa de imagem para publicação)."""
+    from src.Domain.Marketing.frameworks import EmotionalSins
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.Persistence.repositories import CampaignRepository
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    updates = body.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Nenhum campo para atualizar.")
+    if "cover_image_sin" in updates:
+        v = updates["cover_image_sin"]
+        if v is not None and v not in EmotionalSins.GATILHOS:
+            raise HTTPException(status_code=400, detail="cover_image_sin inválido.")
+
+    db = SessionLocal()
+    try:
+        cr = CampaignRepository(db)
+        merged = cr.merge_strategy_config(
+            campaign_id=campaign_id,
+            user_id=uid,
+            patch=updates,
+        )
+        if merged is None:
+            raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+        campaign, product = merged
+        ts = campaign.updated_at or campaign.created_at
+        persisted_at = ts.isoformat() if ts is not None else None
+        gi = campaign.generated_images
+        return CampaignResponse(
+            product={
+                "name": product.name,
+                "cost_usd": product.cost_usd,
+                "prices": product.prices or {},
+                "aliexpress_url": product.aliexpress_url,
+            },
+            copies=campaign.copies or {},
+            image_prompts=campaign.image_prompts or {},
+            strategy=campaign.strategy_config or {},
+            generated_images=gi if isinstance(gi, dict) else None,
+            campaign_id=campaign.id,
+            persisted_at=persisted_at,
         )
     finally:
         db.close()

@@ -136,6 +136,8 @@ export default function CampaignDetailPage() {
   >({});
   const [imgGenBusy, setImgGenBusy] = useState(false);
   const [imgGenError, setImgGenError] = useState<string | null>(null);
+  const [coverSaveBusy, setCoverSaveBusy] = useState(false);
+  const [coverSaveError, setCoverSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     const supabase = getSupabaseBrowser();
@@ -264,6 +266,35 @@ export default function CampaignDetailPage() {
       );
     } finally {
       setImgGenBusy(false);
+    }
+  }
+
+  async function saveCoverSin(sin: NexusSin | null) {
+    if (!userId || !payload?.campaign_id) return;
+    setCoverSaveBusy(true);
+    setCoverSaveError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const r = await fetch(
+        `/api/nexus/campaign/by-id/${payload.campaign_id}?user_id=${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            ...auth,
+          },
+          body: JSON.stringify({ cover_image_sin: sin }),
+        },
+      );
+      if (!r.ok) throw new Error(await r.text());
+      const raw = (await r.json()) as unknown;
+      setData(narrowCampaignResponse(raw));
+    } catch (e) {
+      setCoverSaveError(
+        e instanceof Error ? e.message : "Erro ao gravar capa.",
+      );
+    } finally {
+      setCoverSaveBusy(false);
     }
   }
 
@@ -428,6 +459,75 @@ export default function CampaignDetailPage() {
                   })}
                 </Tabs>
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">Capa para publicação</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Em publicar em lote (ou síncrono a partir do registo na base), a
+                primeira foto do anúncio segue o gatilho escolhido entre as imagens
+                já geradas.
+              </p>
+              {NEXUS_SINS.every(
+                (s) => !payload?.generated_images?.[s]?.url,
+              ) ? (
+                <p className="text-sm text-muted-foreground">
+                  Gera imagens com DALL·E acima para poder definir a capa.
+                </p>
+              ) : (
+                <fieldset
+                  disabled={coverSaveBusy}
+                  className="space-y-2 border border-border/60 rounded-lg p-3 bg-muted/20"
+                >
+                  <legend className="sr-only">Gatilho da capa</legend>
+                  <label className="flex items-center gap-2 cursor-pointer text-sm">
+                    <input
+                      type="radio"
+                      className="accent-primary"
+                      name="cover_image_sin"
+                      checked={!payload?.strategy?.cover_image_sin}
+                      onChange={() => void saveCoverSin(null)}
+                    />
+                    <span>Primeira imagem gerada (automático)</span>
+                  </label>
+                  {NEXUS_SINS.map((s) => {
+                    const u = payload?.generated_images?.[s]?.url;
+                    if (!u) return null;
+                    return (
+                      <label
+                        key={s}
+                        className="flex items-center gap-2 cursor-pointer text-sm"
+                      >
+                        <input
+                          type="radio"
+                          className="accent-primary"
+                          name="cover_image_sin"
+                          checked={payload?.strategy?.cover_image_sin === s}
+                          onChange={() => void saveCoverSin(s)}
+                        />
+                        <span>
+                          {s}{" "}
+                          <span className="text-xs text-muted-foreground font-normal">
+                            (capa)
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              )}
+              {coverSaveBusy ? (
+                <p className="text-xs text-muted-foreground">A gravar…</p>
+              ) : null}
+              {coverSaveError ? (
+                <p className="text-xs text-destructive whitespace-pre-wrap">
+                  {coverSaveError}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
 

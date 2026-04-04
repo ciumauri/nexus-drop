@@ -94,6 +94,30 @@ class CampaignRepository:
             self.db.refresh(campaign)
         return campaign
 
+    def merge_strategy_config(
+        self,
+        *,
+        campaign_id: int,
+        user_id: Optional[str],
+        patch: Dict[str, Any],
+    ) -> Optional[Tuple[Campaign, Product]]:
+        """IMG-3 — actualiza chaves em strategy_config (None remove a chave)."""
+        row = self.get_by_id_with_product(campaign_id=campaign_id, user_id=user_id)
+        if not row:
+            return None
+        campaign, product = row
+        sc = campaign.strategy_config if isinstance(campaign.strategy_config, dict) else {}
+        new_sc = dict(sc)
+        for k, v in patch.items():
+            if v is None:
+                new_sc.pop(k, None)
+            else:
+                new_sc[k] = v
+        campaign.strategy_config = new_sc
+        self.db.commit()
+        self.db.refresh(campaign)
+        return (campaign, product)
+
     def merge_generated_images(
         self,
         *,

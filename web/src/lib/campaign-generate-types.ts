@@ -40,6 +40,8 @@ export type CampaignGenerateResponse = {
       pecado_primario?: string;
       justificativa?: string;
     };
+    /** IMG-3 — capa no publish (bulk/single a partir do ORM). */
+    cover_image_sin?: string;
   };
 };
 

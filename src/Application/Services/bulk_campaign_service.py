@@ -25,6 +25,59 @@ BULK_CONCURRENCY_CAP = 8
 _PLACEHOLDER_IMAGE = "https://placehold.co/600x600/png?text=Nexus+Drop"
 
 
+def _image_url_from_generated_meta(meta: Any) -> Optional[str]:
+    if not isinstance(meta, dict):
+        return None
+    u = meta.get("url")
+    if isinstance(u, str) and u.strip().lower().startswith("http"):
+        return u.strip()
+    return None
+
+
+def _ordered_publish_image_urls(
+    product: Dict[str, Any],
+    generated_images: Any,
+    strategy_config: Any,
+) -> List[str]:
+    """IMG-3: imagens para publish — capa (`cover_image_sin` em strategy) + gerações + AliExpress."""
+    cover: Optional[str] = None
+    if isinstance(strategy_config, dict):
+        c = strategy_config.get("cover_image_sin")
+        if isinstance(c, str) and c.strip():
+            cover = c.strip()
+
+    by_sin: Dict[str, str] = {}
+    if isinstance(generated_images, dict):
+        for k, meta in generated_images.items():
+            u = _image_url_from_generated_meta(meta)
+            if u:
+                by_sin[str(k)] = u
+
+    ordered: List[str] = []
+    if cover and cover in by_sin:
+        ordered.append(by_sin[cover])
+    for sin_key, u in by_sin.items():
+        if cover and sin_key == cover:
+            continue
+        if u not in ordered:
+            ordered.append(u)
+
+    fallback: List[str] = []
+    ali = product.get("aliexpress_url")
+    if isinstance(ali, str) and ali.strip().lower().startswith("http"):
+        fallback.append(ali.strip())
+
+    if ordered:
+        out = list(ordered)
+        for b in fallback:
+            if b not in out:
+                out.append(b)
+        return out[:9]
+    if fallback:
+        return fallback
+    return [_PLACEHOLDER_IMAGE]
+
+
 def bulk_parallel_max_workers(num_items: int) -> int:
     """Paralelismo em lote (BP-2). `NEXUS_BULK_CONCURRENCY` (defeito 3), teto 8."""
     raw = (os.getenv("NEXUS_BULK_CONCURRENCY") or "3").strip()
@@ -77,6 +130,8 @@ def campaign_orm_to_publish_data(
             "aliexpress_url": product.aliexpress_url,
         },
         "copies": campaign.copies or {},
+        "generated_images": campaign.generated_images,
+        "strategy": campaign.strategy_config or {},
     }
     return _campaign_dict_to_publish_data(cdict, target_markets)
 
@@ -101,12 +156,12 @@ def _campaign_dict_to_publish_data(
     if not isinstance(prices, dict) or not prices:
         c = float(product.get("cost_usd") or 0)
         prices = {"USD": c, "BRL": c * 5.5, "EUR": c * 0.92}
-    images: List[str] = []
-    u = product.get("aliexpress_url")
-    if isinstance(u, str) and u.startswith("http"):
-        images = [u]
-    if not images:
-        images = [_PLACEHOLDER_IMAGE]
+    strat = campaign.get("strategy") or campaign.get("strategy_config") or {}
+    images = _ordered_publish_image_urls(
+        product,
+        campaign.get("generated_images"),
+        strat,
+    )
     return CampaignData(
         product_name=str(product.get("name") or "Produto"),
         product_description="",
