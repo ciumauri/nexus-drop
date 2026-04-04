@@ -11,6 +11,7 @@ from src.Application.Services.margin_guard_activity import (
     maybe_log_sh_user_snapshot_stored,
 )
 from src.Application.Services.margin_guard_tick import run_margin_guard_tick
+from src.Application.Services.sh_quote_refresh import run_sh_quote_refresh_tick
 from src.Application.Services.shopee_mining_stub import run_shopee_mining_scan_stub
 from src.Application.Services.bulk_campaign_service import run_bulk_for_products
 from src.Application.Services.bulk_publish_service import run_publish_bulk_for_user
@@ -135,3 +136,10 @@ def mining_aliexpress_tick() -> Dict[str, Any]:
 def mining_shopee_tick() -> Dict[str, Any]:
     """AM-3: scan Shopee por região (stub até haver API e persistência)."""
     return run_shopee_mining_scan_stub()
+
+
+@celery_app.task(name="nexus.sh_quote_refresh_tick")
+def sh_quote_refresh_tick() -> Dict[str, Any]:
+    """SH-2: preencher Redis quote cache (HTTP opt-in) para URLs de campanhas publicadas."""
+    _log.info("nexus.sh_quote_refresh_tick")
+    return run_sh_quote_refresh_tick()

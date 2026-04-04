@@ -37,6 +37,16 @@ _mining_shopee_disabled = os.getenv("NEXUS_MINING_SHOPEE_DISABLED", "").strip().
     "true",
     "yes",
 )
+_quote_refresh_enabled = os.getenv("NEXUS_SH_QUOTE_REFRESH_ENABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+_quote_refresh_disabled = os.getenv("NEXUS_SH_QUOTE_REFRESH_DISABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 _beat_schedule = {}
 if not _beat_disabled:
     _beat_schedule = {
@@ -54,6 +64,11 @@ if not _beat_disabled:
         _beat_schedule["nexus-mining-shopee-daily"] = {
             "task": "nexus.mining_shopee_tick",
             "schedule": crontab(hour=5, minute=0),
+        }
+    if _quote_refresh_enabled and not _quote_refresh_disabled:
+        _beat_schedule["nexus-sh-quote-refresh"] = {
+            "task": "nexus.sh_quote_refresh_tick",
+            "schedule": crontab(minute=25, hour="*/2"),
         }
 
 app.conf.update(
