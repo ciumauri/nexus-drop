@@ -365,6 +365,40 @@ class RuntimeSettingsPutResponse(BaseModel):
     removed: int
 
 
+class AdminMiningRunBody(BaseModel):
+    """Corpo opcional: lista de jobs a enfileirar. Vazio ou omissa = ambos."""
+
+    jobs: List[str] = Field(
+        default_factory=list,
+        description="Valores: aliexpress (AM-2), marketplace_spy (AM-3). Lista vazia = os dois.",
+    )
+
+
+class AdminMiningRunTaskOut(BaseModel):
+    task_name: str
+    task_id: str
+
+
+class AdminMiningRunResponse(BaseModel):
+    ok: bool
+    tasks: List[AdminMiningRunTaskOut]
+    message: str
+
+
+def _normalize_admin_mining_jobs(raw: List[str]) -> List[str]:
+    allowed = ("aliexpress", "marketplace_spy")
+    ok_set = set(allowed)
+    out: List[str] = []
+    for j in raw:
+        if j not in ok_set:
+            raise HTTPException(status_code=400, detail=f"Job desconhecido: {j}. Use: {', '.join(allowed)}.")
+        if j not in out:
+            out.append(j)
+    if not out:
+        return list(allowed)
+    return out
+
+
 def _merged_integration_settings(
     platform: str,
     prev_settings: Dict[str, Any],
@@ -1040,6 +1074,51 @@ def tenant_admin_runtime_settings_put(
         raise
     finally:
         db.close()
+
+
+@app.post("/tenant/admin/mining/run", response_model=AdminMiningRunResponse)
+def tenant_admin_mining_run(
+    body: AdminMiningRunBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Enfileira tarefas Celery de mineração (AM-2 / AM-3). Requer worker + Redis; só `is_platform_admin`."""
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Persistence.database import SessionLocal
+    from src.Infrastructure.celery_tasks import mining_aliexpress_tick, mining_marketplace_spy_tick
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        if not is_platform_admin(db, uid):
+            raise HTTPException(status_code=403, detail="Apenas administradores da plataforma.")
+    finally:
+        db.close()
+
+    jobs = _normalize_admin_mining_jobs(body.jobs)
+    tasks_out: List[AdminMiningRunTaskOut] = []
+    try:
+        if "aliexpress" in jobs:
+            ar = mining_aliexpress_tick.delay()
+            tasks_out.append(
+                AdminMiningRunTaskOut(task_name="nexus.mining_aliexpress_tick", task_id=str(ar.id))
+            )
+        if "marketplace_spy" in jobs:
+            mr = mining_marketplace_spy_tick.delay()
+            tasks_out.append(
+                AdminMiningRunTaskOut(task_name="nexus.mining_marketplace_spy_tick", task_id=str(mr.id))
+            )
+    except Exception as e:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Celery ou Redis indisponível — não foi possível enfileirar: {str(e)[:240]}",
+        ) from e
+
+    return AdminMiningRunResponse(
+        ok=True,
+        tasks=tasks_out,
+        message="Tarefas enfileiradas. Confirma que o worker Celery está a consumir a fila `nexus`.",
+    )
 
 
 @app.get("/tenant/integrations", response_model=TenantIntegrationsResponse)

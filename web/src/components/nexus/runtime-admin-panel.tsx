@@ -43,6 +43,8 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(() => prefetchedSettings !== undefined);
+  const [miningBusy, setMiningBusy] = useState(false);
+  const [miningFeedback, setMiningFeedback] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -116,6 +118,38 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
     await load();
   }
 
+  async function enqueueMining(jobs: ("aliexpress" | "marketplace_spy")[]) {
+    if (!userId) return;
+    setMiningBusy(true);
+    setMiningFeedback(null);
+    setError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const res = await fetch("/api/nexus/tenant/admin/mining/run", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ jobs }),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        setError(text || res.statusText);
+        return;
+      }
+      try {
+        const data = JSON.parse(text) as {
+          message?: string;
+          tasks?: { task_name: string; task_id: string }[];
+        };
+        const ids = (data.tasks ?? []).map((t) => `${t.task_name}: ${t.task_id}`).join("\n");
+        setMiningFeedback([data.message, ids].filter(Boolean).join("\n\n"));
+      } catch {
+        setMiningFeedback(text);
+      }
+    } finally {
+      setMiningBusy(false);
+    }
+  }
+
   async function resetKey(key: string) {
     if (!userId) return;
     setSaving(true);
@@ -161,6 +195,48 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
         <Button type="button" variant="outline" onClick={() => void load()} disabled={saving}>
           Recarregar
         </Button>
+      </div>
+
+      <div className="space-y-3 rounded-lg border border-border p-4">
+        <h2 className="text-sm font-semibold">Mineração (workers)</h2>
+        <p className="text-xs text-muted-foreground">
+          Enfileira as mesmas tarefas que o Celery Beat (AM-2 às 04:00 UTC, AM-3 às 05:00 UTC). O worker tem de
+          estar a correr com Redis; com <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_PERSIST</code>{" "}
+          e <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_USER_ID</code> os stubs gravam produtos
+          de demonstração.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={miningBusy || saving}
+            onClick={() => void enqueueMining(["aliexpress", "marketplace_spy"])}
+          >
+            Enfileirar AM-2 + AM-3
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={miningBusy || saving}
+            onClick={() => void enqueueMining(["aliexpress"])}
+          >
+            Só AM-2 (AliExpress)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={miningBusy || saving}
+            onClick={() => void enqueueMining(["marketplace_spy"])}
+          >
+            Só AM-3 (radar)
+          </Button>
+        </div>
+        {miningBusy ? <p className="text-xs text-muted-foreground">A enfileirar…</p> : null}
+        {miningFeedback ? (
+          <pre className="text-xs whitespace-pre-wrap rounded-md bg-muted p-3 font-mono">{miningFeedback}</pre>
+        ) : null}
       </div>
 
       {byCategory.map(([cat, list]) => (
