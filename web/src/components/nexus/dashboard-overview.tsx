@@ -179,6 +179,12 @@ export function DashboardOverview() {
         setSummary(null);
         setRecent(null);
         setDailyMetrics(null);
+        setMinedProducts(null);
+        setMinedError(null);
+        setMarginGuard(null);
+        setMarginGuardReady(false);
+        setPubsRecent(null);
+        setPubsRecentErr(null);
       });
       return () => {
         cancelled = true;
@@ -190,6 +196,12 @@ export function DashboardOverview() {
         setRecent([]);
         setDailyMetrics(null);
         setStatsError(null);
+        setMinedProducts(null);
+        setMinedError(null);
+        setMarginGuard(null);
+        setMarginGuardReady(false);
+        setPubsRecent(null);
+        setPubsRecentErr(null);
       });
       return () => {
         cancelled = true;
@@ -200,62 +212,80 @@ export function DashboardOverview() {
       setSummary(null);
       setRecent(null);
       setDailyMetrics(null);
+      setMinedProducts(null);
+      setMinedError(null);
+      setMarginGuardReady(false);
+      setPubsRecent(null);
+      setPubsRecentErr(null);
     });
     void (async () => {
+      const auth = await getNexusAuthHeaders();
+      const q = `user_id=${encodeURIComponent(userId)}`;
+      const qOpp = `${q}&limit=25`;
+      const qPub = `${q}&limit=8`;
+      const [sRes, cRes, mRes, mgRes, pubRes, resOpp] = await Promise.all([
+        fetch(`/api/nexus/tenant/summary?${q}`, { headers: { ...auth } }),
+        fetch(`/api/nexus/campaign/list?limit=5&${q}`, { headers: { ...auth } }),
+        fetch(`/api/nexus/tenant/metrics/daily?days=14&${q}`, { headers: { ...auth } }),
+        fetch(`/api/nexus/tenant/margin-guard/last?${q}`, { headers: { ...auth } }),
+        fetch(`/api/nexus/tenant/publications/recent?${qPub}`, { headers: { ...auth } }),
+        fetch(`/api/nexus/tenant/opportunities?${qOpp}`, { headers: { ...auth } }),
+      ]);
+      if (cancelled) return;
+
       try {
-        const auth = await getNexusAuthHeaders();
-        const q = `user_id=${encodeURIComponent(userId)}`;
-        const [sRes, cRes, mRes] = await Promise.all([
-          fetch(`/api/nexus/tenant/summary?${q}`, { headers: { ...auth } }),
-          fetch(`/api/nexus/campaign/list?limit=5&${q}`, { headers: { ...auth } }),
-          fetch(`/api/nexus/tenant/metrics/daily?days=14&${q}`, { headers: { ...auth } }),
-        ]);
         if (!sRes.ok) throw new Error(await sRes.text());
         if (!cRes.ok) throw new Error(await cRes.text());
         if (!mRes.ok) throw new Error(await mRes.text());
         const sJson = (await sRes.json()) as TenantSummary;
         const cJson = (await cRes.json()) as CampaignListItem[];
         const mJson = (await mRes.json()) as TenantDailyMetrics;
-        if (cancelled) return;
+        setStatsError(null);
         setSummary(sJson);
         setRecent(Array.isArray(cJson) ? cJson : []);
         setDailyMetrics(mJson?.series ? mJson : null);
       } catch (e) {
-        if (cancelled) return;
         setSummary(null);
         setRecent([]);
         setDailyMetrics(null);
         setStatsError(e instanceof Error ? e.message : "Erro ao carregar resumo.");
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!userId) {
-      queueMicrotask(() => {
-        setMinedProducts(null);
-        setMinedError(null);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    void (async () => {
       try {
-        const auth = await getNexusAuthHeaders();
-        const q = `user_id=${encodeURIComponent(userId)}&limit=25`;
-        const resOpp = await fetch(`/api/nexus/tenant/opportunities?${q}`, {
-          headers: { ...auth },
-        });
+        if (mgRes.status === 404) {
+          setMarginGuard(null);
+        } else if (!mgRes.ok) {
+          throw new Error(await mgRes.text());
+        } else {
+          setMarginGuard((await mgRes.json()) as MarginGuardLast);
+        }
+      } catch {
+        setMarginGuard(null);
+      } finally {
+        setMarginGuardReady(true);
+      }
+
+      try {
+        if (!pubRes.ok) throw new Error(await pubRes.text());
+        const j = (await pubRes.json()) as TenantPublicationsRecent;
+        setPubsRecentErr(null);
+        setPubsRecent(
+          j && typeof j.threshold_pct === "number" && Array.isArray(j.rows)
+            ? j
+            : { threshold_pct: 15, rows: [] },
+        );
+      } catch (e) {
+        setPubsRecent(null);
+        setPubsRecentErr(e instanceof Error ? e.message : "Erro ao carregar publicações.");
+      }
+
+      try {
+        let mapped: MinedProductRow[] | null = null;
         if (resOpp.ok) {
           const j = (await resOpp.json()) as { rows?: unknown[] };
           const oppRows = Array.isArray(j.rows) ? j.rows : [];
           if (oppRows.length > 0) {
-            const mapped: MinedProductRow[] = oppRows.map((raw) => {
+            mapped = oppRows.map((raw) => {
               const r = raw as Record<string, unknown>;
               return {
                 opportunity_id: typeof r.opportunity_id === "number" ? r.opportunity_id : undefined,
@@ -270,21 +300,20 @@ export function DashboardOverview() {
                 opportunity_status: (r.status as string) ?? null,
               };
             });
-            if (cancelled) return;
-            setMinedError(null);
-            setMinedProducts(mapped);
-            return;
           }
         }
-        const q2 = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=25`;
-        const res = await fetch(`/api/nexus/product/list?${q2}`, { headers: { ...auth } });
-        if (!res.ok) throw new Error(await res.text());
-        const raw = (await res.json()) as MinedProductRow[];
-        if (cancelled) return;
-        setMinedError(null);
-        setMinedProducts(Array.isArray(raw) ? raw : []);
+        if (mapped) {
+          setMinedError(null);
+          setMinedProducts(mapped);
+        } else {
+          const q2 = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=25`;
+          const res = await fetch(`/api/nexus/product/list?${q2}`, { headers: { ...auth } });
+          if (!res.ok) throw new Error(await res.text());
+          const raw = (await res.json()) as MinedProductRow[];
+          setMinedError(null);
+          setMinedProducts(Array.isArray(raw) ? raw : []);
+        }
       } catch (e) {
-        if (cancelled) return;
         setMinedProducts([]);
         setMinedError(e instanceof Error ? e.message : "Erro ao carregar oportunidades.");
       }
@@ -313,84 +342,6 @@ export function DashboardOverview() {
       return next;
     });
   }, [minedProducts]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!userId) {
-      queueMicrotask(() => {
-        setMarginGuard(null);
-        setMarginGuardReady(false);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    void (async () => {
-      setMarginGuardReady(false);
-      try {
-        const auth = await getNexusAuthHeaders();
-        const q = `user_id=${encodeURIComponent(userId)}`;
-        const res = await fetch(`/api/nexus/tenant/margin-guard/last?${q}`, { headers: { ...auth } });
-        if (res.status === 404) {
-          if (!cancelled) {
-            setMarginGuard(null);
-            setMarginGuardReady(true);
-          }
-          return;
-        }
-        if (!res.ok) throw new Error(await res.text());
-        const j = (await res.json()) as MarginGuardLast;
-        if (!cancelled) {
-          setMarginGuard(j);
-          setMarginGuardReady(true);
-        }
-      } catch {
-        if (!cancelled) {
-          setMarginGuard(null);
-          setMarginGuardReady(true);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!userId) {
-      queueMicrotask(() => {
-        setPubsRecent(null);
-        setPubsRecentErr(null);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    void (async () => {
-      try {
-        const auth = await getNexusAuthHeaders();
-        const q = `user_id=${encodeURIComponent(userId)}&limit=8`;
-        const res = await fetch(`/api/nexus/tenant/publications/recent?${q}`, { headers: { ...auth } });
-        if (!res.ok) throw new Error(await res.text());
-        const j = (await res.json()) as TenantPublicationsRecent;
-        if (cancelled) return;
-        setPubsRecentErr(null);
-        setPubsRecent(
-          j && typeof j.threshold_pct === "number" && Array.isArray(j.rows)
-            ? j
-            : { threshold_pct: 15, rows: [] },
-        );
-      } catch (e) {
-        if (cancelled) return;
-        setPubsRecent(null);
-        setPubsRecentErr(e instanceof Error ? e.message : "Erro ao carregar publicações.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
 
   function toggleOppSelection(opportunityId: number) {
     setSelectedOppIds((prev: Set<number>) => {
