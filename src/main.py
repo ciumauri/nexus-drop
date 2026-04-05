@@ -370,7 +370,7 @@ class AdminMiningRunBody(BaseModel):
 
     jobs: List[str] = Field(
         default_factory=list,
-        description="Valores: aliexpress (AM-2), marketplace_spy (AM-3). Lista vazia = os dois.",
+        description="marketplace_spy (AM-3, demanda) e aliexpress (AM-2, fonte). Lista vazia = ambos, ordem reversa.",
     )
 
 
@@ -386,16 +386,22 @@ class AdminMiningRunResponse(BaseModel):
 
 
 def _normalize_admin_mining_jobs(raw: List[str]) -> List[str]:
-    allowed = ("aliexpress", "marketplace_spy")
-    ok_set = set(allowed)
+    """Ordem canónica mineração reversa: AM-3 (marketplaces) → AM-2 (AliExpress)."""
+    canonical = ("marketplace_spy", "aliexpress")
+    ok_set = set(canonical)
     out: List[str] = []
     for j in raw:
         if j not in ok_set:
-            raise HTTPException(status_code=400, detail=f"Job desconhecido: {j}. Use: {', '.join(allowed)}.")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Job desconhecido: {j}. Use: {', '.join(canonical)}.",
+            )
         if j not in out:
             out.append(j)
     if not out:
-        return list(allowed)
+        return list(canonical)
+    if set(out) == ok_set:
+        return list(canonical)
     return out
 
 
@@ -1082,7 +1088,7 @@ def tenant_admin_mining_run(
     authorization: Annotated[Optional[str], Header()] = None,
     user_id: Optional[str] = None,
 ):
-    """Enfileira tarefas Celery de mineração (AM-2 / AM-3). Requer worker + Redis; só `is_platform_admin`."""
+    """Enfileira mineração reversa (AM-3 → AM-2 quando ambos). Requer worker + Redis; só `is_platform_admin`."""
     from src.Infrastructure.Auth.platform_admin import is_platform_admin
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.celery_tasks import mining_aliexpress_tick, mining_marketplace_spy_tick
@@ -1098,16 +1104,23 @@ def tenant_admin_mining_run(
     jobs = _normalize_admin_mining_jobs(body.jobs)
     tasks_out: List[AdminMiningRunTaskOut] = []
     try:
-        if "aliexpress" in jobs:
-            ar = mining_aliexpress_tick.delay()
-            tasks_out.append(
-                AdminMiningRunTaskOut(task_name="nexus.mining_aliexpress_tick", task_id=str(ar.id))
-            )
-        if "marketplace_spy" in jobs:
-            mr = mining_marketplace_spy_tick.delay()
-            tasks_out.append(
-                AdminMiningRunTaskOut(task_name="nexus.mining_marketplace_spy_tick", task_id=str(mr.id))
-            )
+        for job in jobs:
+            if job == "marketplace_spy":
+                mr = mining_marketplace_spy_tick.delay()
+                tasks_out.append(
+                    AdminMiningRunTaskOut(
+                        task_name="nexus.mining_marketplace_spy_tick",
+                        task_id=str(mr.id),
+                    )
+                )
+            elif job == "aliexpress":
+                ar = mining_aliexpress_tick.delay()
+                tasks_out.append(
+                    AdminMiningRunTaskOut(
+                        task_name="nexus.mining_aliexpress_tick",
+                        task_id=str(ar.id),
+                    )
+                )
     except Exception as e:
         raise HTTPException(
             status_code=503,

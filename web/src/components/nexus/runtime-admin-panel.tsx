@@ -198,30 +198,23 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-4">
-        <h2 className="text-sm font-semibold">Mineração (workers)</h2>
+        <h2 className="text-sm font-semibold">Mineração reversa (workers)</h2>
         <p className="text-xs text-muted-foreground">
-          Enfileira as mesmas tarefas que o Celery Beat (AM-2 às 04:00 UTC, AM-3 às 05:00 UTC). O worker tem de
-          estar a correr com Redis; com <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_PERSIST</code>{" "}
-          e <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_USER_ID</code> os stubs gravam produtos
-          de demonstração.
+          Fluxo canónico: <strong className="font-medium text-foreground">1.</strong> radar nos marketplaces (AM-3) →{" "}
+          <strong className="font-medium text-foreground">2.</strong> fonte AliExpress (AM-2). O Beat corre na mesma
+          ordem: AM-3 às 04:00 UTC, AM-2 às 05:00 UTC. O worker precisa de Redis; com{" "}
+          <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_PERSIST</code> e{" "}
+          <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_USER_ID</code> os stubs gravam produtos de
+          demonstração.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="secondary"
             disabled={miningBusy || saving}
-            onClick={() => void enqueueMining(["aliexpress", "marketplace_spy"])}
+            onClick={() => void enqueueMining(["marketplace_spy", "aliexpress"])}
           >
-            Enfileirar AM-2 + AM-3
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={miningBusy || saving}
-            onClick={() => void enqueueMining(["aliexpress"])}
-          >
-            Só AM-2 (AliExpress)
+            Enfileirar 1 → 2 (AM-3 + AM-2)
           </Button>
           <Button
             type="button"
@@ -230,7 +223,16 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
             disabled={miningBusy || saving}
             onClick={() => void enqueueMining(["marketplace_spy"])}
           >
-            Só AM-3 (radar)
+            Só 1 — radar (AM-3)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={miningBusy || saving}
+            onClick={() => void enqueueMining(["aliexpress"])}
+          >
+            Só 2 — AliExpress (AM-2)
           </Button>
         </div>
         {miningBusy ? <p className="text-xs text-muted-foreground">A enfileirar…</p> : null}

@@ -33,12 +33,13 @@ if not _beat_disabled:
             "task": "nexus.beat_tick",
             "schedule": crontab(minute=0),
         },
-        "nexus-mining-aliexpress-daily": {
-            "task": "nexus.mining_aliexpress_tick",
+        # Mineração reversa: radar de demanda (AM-3) antes da fonte AliExpress (AM-2).
+        "nexus-mining-marketplace-spy-daily": {
+            "task": "nexus.mining_shopee_tick",
             "schedule": crontab(hour=4, minute=0),
         },
-        "nexus-mining-shopee-daily": {
-            "task": "nexus.mining_shopee_tick",
+        "nexus-mining-aliexpress-daily": {
+            "task": "nexus.mining_aliexpress_tick",
             "schedule": crontab(hour=5, minute=0),
         },
         "nexus-sh-quote-refresh": {

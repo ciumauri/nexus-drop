@@ -81,8 +81,8 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ### A. Descoberta automática (auto-mining)
 
 - [x] **AM-1** — Alembic `005` / colunas `source`, `external_url`, `mined_at`; modelo SQLAlchemy; `MinedProductDraft`.
-- [x] **AM-2** — `nexus.mining_aliexpress_tick` + stub, Beat 04:00 UTC, opt-in persistência demo (`NEXUS_MINING_STUB_*`). **Próximo:** ingest AliExpress real (API/scraper estável, catálogo).
-- [x] **AM-3** — **Radar multi-marketplace (plugável):** pacote `marketplace_spy` — `MarketplaceSpyProvider` + `register_marketplace_spy_provider` + `iter_enabled_marketplace_spies`; stubs **Meli BR, Shopee BR, Amazon.com.br, Magalu** (extensível a milhares de canais sem mudar o orquestrador). Beat mantém o nome histórico `nexus.mining_shopee_tick`; alias `nexus.mining_marketplace_spy_tick`. Env: `NEXUS_MARKETPLACE_SPY_CHANNELS`, `NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK`. **Próximo:** uma implementação real por canal (API/feed); mineração reversa (demanda → fonte) encadeada ao AM-2.
+- [x] **AM-3** — **Radar multi-marketplace (plugável), primeiro na pipeline reversa:** pacote `marketplace_spy` — `MarketplaceSpyProvider` + `register_marketplace_spy_provider` + `iter_enabled_marketplace_spies`; stubs **Meli BR, Shopee BR, Amazon.com.br, Magalu**. Beat **04:00 UTC** (`nexus.mining_shopee_tick`; alias `nexus.mining_marketplace_spy_tick`). Env: `NEXUS_MARKETPLACE_SPY_CHANNELS`, `NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK`. **Próximo:** implementação real por canal (API/feed); encadear demanda → fonte com AM-2.
+- [x] **AM-2** — `nexus.mining_aliexpress_tick` + stub, Beat **05:00 UTC** (a seguir ao AM-3), opt-in persistência demo (`NEXUS_MINING_STUB_*`). **Próximo:** ingest AliExpress real (API/scraper estável, catálogo).
 - [x] **AM-4** — `products.cognitive_selection`, `POST /product/{id}/cognitive-score`, geração alinha payload (novo / `existing_product_id`), dashboard “Classificar”, activity log na classificação. **Próximo:** fila assíncrona para N grande + re-score no ingest minerador.
 - [x] **AM-5** — `opportunities` (008), stub persist, `GET/PATCH /tenant/opportunities`, bulk-status, dashboard (lote, CTA gerar campanha), sync `cognitive_selection` em oportunidades. **Próximo:** fila de scoring em volume + ingest sem só stub.
 
@@ -100,7 +100,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 - [x] **SH-2** — `sh_quote_refresh`, `sh_quote_http_fetch`, tick Celery + Beat opt-in, allowlist, `NEXUS_SH_QUOTE_ACTIVITY_LOG`. **Próximo:** taxa aceitável em JS-heavy, API oficial ou anti-bot robusto.
 - [x] **SH-3** — `margin_policy` stub, `listing_prices`, `GET /tenant/publications/recent`, margem vs custo, `NEXUS_MARGIN_ALERT_PCT`. **Próximo:** preço live + update por listing + política por tenant.
 - [x] **SH-4** — `try_acquire_sh_margin_tick_lock` + `sh_quote_cache` (TTL configurável). *Extensão:* locks por SKU, invalidação.
-- [x] **SH-5** — Beat `nexus.beat_tick` (MarginGuard + locks; mining AM-2/AM-3; `sh_quote_refresh` opt-in); `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED`.
+- [x] **SH-5** — Beat `nexus.beat_tick` (MarginGuard + locks; mineração AM-3→AM-2; `sh_quote_refresh` opt-in); `NEXUS_CELERY_BEAT_SCHEDULE_DISABLED`.
 
 ---
 

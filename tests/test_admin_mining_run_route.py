@@ -94,8 +94,24 @@ def test_mining_run_both_default(client_admin):
     body = res.json()
     assert body["ok"] is True
     assert len(body["tasks"]) == 2
-    names = {t["task_name"] for t in body["tasks"]}
-    assert names == {"nexus.mining_aliexpress_tick", "nexus.mining_marketplace_spy_tick"}
+    assert [t["task_name"] for t in body["tasks"]] == [
+        "nexus.mining_marketplace_spy_tick",
+        "nexus.mining_aliexpress_tick",
+    ]
+
+
+def test_mining_run_both_body_reordered_to_canonical(client_admin):
+    """Pedido com AM-2 antes de AM-3 na lista → API enfileira na ordem reversa canónica."""
+    res = client_admin.post(
+        "/tenant/admin/mining/run",
+        params={"user_id": "admin-user"},
+        json={"jobs": ["aliexpress", "marketplace_spy"]},
+    )
+    assert res.status_code == 200
+    assert [t["task_name"] for t in res.json()["tasks"]] == [
+        "nexus.mining_marketplace_spy_tick",
+        "nexus.mining_aliexpress_tick",
+    ]
 
 
 def test_mining_run_aliexpress_only(client_admin):
