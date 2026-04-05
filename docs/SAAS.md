@@ -98,7 +98,7 @@ Confirmação:
 SELECT id, email, is_platform_admin FROM public.profiles WHERE is_platform_admin = true;
 ```
 
-Depois de iniciares sessão com esse utilizador, em **`/settings`** aparece o separador **Administração do sistema**, onde podes editar toggles e limiares operacionais (`NEXUS_*` gravados em `system_runtime_settings`). **Segredos** (chaves API, URLs de infra) continuam no `.env`; vê [`.env.example`](../.env.example) na raiz.
+Depois de iniciares sessão com esse utilizador, em **`/settings`** aparece o separador **Administração do sistema**, onde podes editar toggles e limiares operacionais (`NEXUS_*` gravados em `system_runtime_settings`). A página usa **`GET /tenant/admin/session`** (admin + lista de settings num só pedido, em paralelo com integrações) para reduzir latência. **Segredos** (chaves API, URLs de infra) continuam no `.env`; vê [`.env.example`](../.env.example) na raiz.
 
 ### `system_runtime_settings` sem linhas — é normal
 

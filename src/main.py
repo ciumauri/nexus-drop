@@ -343,6 +343,13 @@ class RuntimeSettingItemOut(BaseModel):
     source: str
 
 
+class AdminSessionResponse(BaseModel):
+    """Um pedido: papel de admin + lista de settings (só preenchida se admin)."""
+
+    is_platform_admin: bool
+    settings: Optional[List[RuntimeSettingItemOut]] = None
+
+
 class RuntimeSettingsGetResponse(BaseModel):
     settings: List[RuntimeSettingItemOut]
 
@@ -897,6 +904,33 @@ def _default_integration_items() -> List[IntegrationMaskedItem]:
     ]
 
 
+def _build_runtime_setting_items() -> List[RuntimeSettingItemOut]:
+    from src.Infrastructure.Config.runtime_settings import (
+        effective_runtime_value,
+        prime_runtime_settings_cache,
+        runtime_setting_definitions,
+        source_for_key,
+    )
+
+    prime_runtime_settings_cache()
+    items: List[RuntimeSettingItemOut] = []
+    for d in runtime_setting_definitions():
+        k = d["key"]
+        items.append(
+            RuntimeSettingItemOut(
+                key=k,
+                kind=d["kind"],
+                label=d["label"],
+                description=d["description"],
+                category=d["category"],
+                default=d["default"],
+                effective_value=effective_runtime_value(k),
+                source=source_for_key(k),
+            )
+        )
+    return items
+
+
 @app.get("/tenant/admin/status", response_model=AdminPlatformStatusResponse)
 def tenant_admin_platform_status(
     authorization: Annotated[Optional[str], Header()] = None,
@@ -914,17 +948,34 @@ def tenant_admin_platform_status(
         db.close()
 
 
+@app.get("/tenant/admin/session", response_model=AdminSessionResponse)
+def tenant_admin_session(
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Admin + lista de runtime settings num único pedido (menos latência no separador Definições)."""
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Persistence.database import SessionLocal
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        if not is_platform_admin(db, uid):
+            return AdminSessionResponse(is_platform_admin=False, settings=None)
+        return AdminSessionResponse(
+            is_platform_admin=True,
+            settings=_build_runtime_setting_items(),
+        )
+    finally:
+        db.close()
+
+
 @app.get("/tenant/admin/runtime-settings", response_model=RuntimeSettingsGetResponse)
 def tenant_admin_runtime_settings_get(
     authorization: Annotated[Optional[str], Header()] = None,
     user_id: Optional[str] = None,
 ):
     from src.Infrastructure.Auth.platform_admin import is_platform_admin
-    from src.Infrastructure.Config.runtime_settings import (
-        effective_runtime_value,
-        runtime_setting_definitions,
-        source_for_key,
-    )
     from src.Infrastructure.Persistence.database import SessionLocal
 
     uid = resolve_user_id_optional_jwt(authorization, user_id)
@@ -935,22 +986,7 @@ def tenant_admin_runtime_settings_get(
     finally:
         db.close()
 
-    items: List[RuntimeSettingItemOut] = []
-    for d in runtime_setting_definitions():
-        k = d["key"]
-        items.append(
-            RuntimeSettingItemOut(
-                key=k,
-                kind=d["kind"],
-                label=d["label"],
-                description=d["description"],
-                category=d["category"],
-                default=d["default"],
-                effective_value=effective_runtime_value(k),
-                source=source_for_key(k),
-            )
-        )
-    return RuntimeSettingsGetResponse(settings=items)
+    return RuntimeSettingsGetResponse(settings=_build_runtime_setting_items())
 
 
 @app.put("/tenant/admin/runtime-settings", response_model=RuntimeSettingsPutResponse)

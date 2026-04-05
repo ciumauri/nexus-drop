@@ -8,3 +8,15 @@ def _clear_llm_env(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _runtime_settings_tests_ignore_db_table(monkeypatch):
+    """Evita que linhas reais em `system_runtime_settings` anulem `monkeypatch.setenv` nos testes."""
+    monkeypatch.setattr(
+        "src.Infrastructure.Config.runtime_settings._load_db_map",
+        lambda: {},
+    )
+    from src.Infrastructure.Config.runtime_settings import invalidate_runtime_settings_cache
+
+    invalidate_runtime_settings_cache()

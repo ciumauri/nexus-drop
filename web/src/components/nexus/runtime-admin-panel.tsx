@@ -21,14 +21,28 @@ export type RuntimeSettingRow = {
 
 type Props = {
   userId: string | null;
+  /** Dados de `GET /tenant/admin/session`: evita um segundo round-trip ao abrir Definições. */
+  prefetchedSettings?: RuntimeSettingRow[];
 };
 
-export function RuntimeAdminPanel({ userId }: Props) {
-  const [rows, setRows] = useState<RuntimeSettingRow[] | null>(null);
-  const [draft, setDraft] = useState<Record<string, string>>({});
+function buildDraftFromRows(settings: RuntimeSettingRow[]): Record<string, string> {
+  const d: Record<string, string> = {};
+  for (const r of settings) {
+    d[r.key] = formatDraftValue(r.kind, r.effective_value);
+  }
+  return d;
+}
+
+export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
+  const [rows, setRows] = useState<RuntimeSettingRow[] | null>(() =>
+    prefetchedSettings !== undefined ? prefetchedSettings : null
+  );
+  const [draft, setDraft] = useState<Record<string, string>>(() =>
+    prefetchedSettings !== undefined ? buildDraftFromRows(prefetchedSettings) : {}
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(() => prefetchedSettings !== undefined);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -42,19 +56,23 @@ export function RuntimeAdminPanel({ userId }: Props) {
       return;
     }
     const data = (await res.json()) as { settings: RuntimeSettingRow[] };
-    setRows(data.settings ?? []);
-    const d: Record<string, string> = {};
-    for (const r of data.settings ?? []) {
-      d[r.key] = formatDraftValue(r.kind, r.effective_value);
-    }
-    setDraft(d);
+    const list = data.settings ?? [];
+    setRows(list);
+    setDraft(buildDraftFromRows(list));
     setLoaded(true);
   }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
+    if (prefetchedSettings !== undefined) {
+      setRows(prefetchedSettings);
+      setDraft(buildDraftFromRows(prefetchedSettings));
+      setLoaded(true);
+      setError(null);
+      return;
+    }
     void load();
-  }, [userId, load]);
+  }, [userId, prefetchedSettings, load]);
 
   const byCategory = useMemo(() => {
     const m = new Map<string, RuntimeSettingRow[]>();

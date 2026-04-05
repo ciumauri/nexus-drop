@@ -23,6 +23,11 @@ def invalidate_runtime_settings_cache() -> None:
         _cache_at = 0.0
 
 
+def prime_runtime_settings_cache() -> None:
+    """Força um único carregamento do mapa (útil antes de serializar dezenas de chaves no mesmo pedido)."""
+    _snapshot()
+
+
 def _parse_bool(raw: str, default: bool = False) -> bool:
     s = (raw or "").strip().lower()
     if s in ("1", "true", "yes", "on"):
