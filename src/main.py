@@ -385,6 +385,17 @@ class AdminMiningRunResponse(BaseModel):
     message: str
 
 
+class AdminMiningSeedDemoBody(BaseModel):
+    count: int = Field(default=2, ge=1, le=5)
+
+
+class AdminMiningSeedDemoResponse(BaseModel):
+    ok: bool
+    product_ids: List[int]
+    opportunity_ids: List[int]
+    message: str
+
+
 def _normalize_admin_mining_jobs(raw: List[str]) -> List[str]:
     """Ordem canónica mineração reversa: AM-3 (marketplaces) → AM-2 (AliExpress)."""
     canonical = ("marketplace_spy", "aliexpress")
@@ -1131,6 +1142,37 @@ def tenant_admin_mining_run(
         ok=True,
         tasks=tasks_out,
         message="Tarefas enfileiradas. Confirma que o worker Celery está a consumir a fila `nexus`.",
+    )
+
+
+@app.post("/tenant/admin/mining/seed-demo", response_model=AdminMiningSeedDemoResponse)
+def tenant_admin_mining_seed_demo(
+    body: AdminMiningSeedDemoBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Grava produtos com `source` na conta do admin — útil quando o worker/stub ainda não corre."""
+    from src.Application.Services.mining_admin_seed import run_admin_seed_demo_mined
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Persistence.database import SessionLocal
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        if not is_platform_admin(db, uid):
+            raise HTTPException(status_code=403, detail="Apenas administradores da plataforma.")
+    finally:
+        db.close()
+
+    out = run_admin_seed_demo_mined(uid, body.count)
+    if not out["ok"]:
+        raise HTTPException(status_code=500, detail=out.get("error") or "Falha ao inserir linhas demo")
+    n = len(out["product_ids"])
+    return AdminMiningSeedDemoResponse(
+        ok=True,
+        product_ids=out["product_ids"],
+        opportunity_ids=out["opportunity_ids"],
+        message=f"Inseridos {n} produtos na tua conta. Abre /produtos (vitrine mineração) para veres.",
     )
 
 

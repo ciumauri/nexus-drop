@@ -45,6 +45,8 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
   const [loaded, setLoaded] = useState(() => prefetchedSettings !== undefined);
   const [miningBusy, setMiningBusy] = useState(false);
   const [miningFeedback, setMiningFeedback] = useState<string | null>(null);
+  const [seedDemoBusy, setSeedDemoBusy] = useState(false);
+  const [seedDemoFeedback, setSeedDemoFeedback] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -150,6 +152,38 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
     }
   }
 
+  async function seedDemoProducts() {
+    if (!userId) return;
+    setSeedDemoBusy(true);
+    setSeedDemoFeedback(null);
+    setError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const res = await fetch("/api/nexus/tenant/admin/mining/seed-demo", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ count: 3 }),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        setError(text || res.statusText);
+        return;
+      }
+      try {
+        const data = JSON.parse(text) as { message?: string; product_ids?: number[] };
+        const ids =
+          data.product_ids?.length !== undefined
+            ? `product_ids: ${data.product_ids.join(", ")}`
+            : "";
+        setSeedDemoFeedback([data.message, ids].filter(Boolean).join("\n"));
+      } catch {
+        setSeedDemoFeedback(text);
+      }
+    } finally {
+      setSeedDemoBusy(false);
+    }
+  }
+
   async function resetKey(key: string) {
     if (!userId) return;
     setSaving(true);
@@ -239,6 +273,27 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
         {miningFeedback ? (
           <pre className="text-xs whitespace-pre-wrap rounded-md bg-muted p-3 font-mono">{miningFeedback}</pre>
         ) : null}
+        <div className="border-t border-border pt-3 space-y-2">
+          <p className="text-xs text-muted-foreground">
+            <strong className="font-medium text-foreground">Vitrine vazia?</strong> Grava na tua conta (sem Celery)
+            produtos com <code className="text-xs bg-muted px-1 rounded">source</code> para aparecerem em{" "}
+            <strong className="font-medium text-foreground">Produtos</strong> (<code className="text-xs bg-muted px-1 rounded">/produtos</code>
+            ).
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={seedDemoBusy || miningBusy || saving}
+            onClick={() => void seedDemoProducts()}
+          >
+            Inserir 3 produtos demo nesta conta
+          </Button>
+          {seedDemoBusy ? <p className="text-xs text-muted-foreground">A gravar…</p> : null}
+          {seedDemoFeedback ? (
+            <pre className="text-xs whitespace-pre-wrap rounded-md bg-muted p-3 font-mono">{seedDemoFeedback}</pre>
+          ) : null}
+        </div>
       </div>
 
       {byCategory.map(([cat, list]) => (

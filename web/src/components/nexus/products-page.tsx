@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
@@ -196,9 +196,39 @@ export function ProductsPage() {
               <Skeleton className="h-14 w-full" />
             </div>
           ) : rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nenhum produto da mineração. Ativa workers AM ou NEXUS_MINING_STUB_PERSIST.
-            </p>
+            <div className="space-y-3 text-sm text-muted-foreground">
+              <p>Ainda não há produtos <strong className="font-medium text-foreground">minerados</strong> para o teu utilizador (só entram linhas com <code className="text-xs bg-muted px-1 rounded">source</code> na base).</p>
+              <ol className="list-decimal space-y-1.5 pl-5 text-xs">
+                <li>
+                  <strong className="font-medium text-foreground">Atalho (admin):</strong>{" "}
+                  <Link href="/settings" className="text-primary underline-offset-4 hover:underline">
+                    Definições
+                  </Link>
+                  {" → "}
+                  separador Admin → <strong className="font-medium text-foreground">Inserir 3 produtos demo nesta conta</strong>.
+                </li>
+                <li>
+                  <strong className="font-medium text-foreground">Com workers:</strong> Celery + Redis; em runtime settings define{" "}
+                  <code className="rounded bg-muted px-1">NEXUS_MINING_STUB_PERSIST</code> e{" "}
+                  <code className="rounded bg-muted px-1">NEXUS_MINING_STUB_USER_ID</code>{" "}
+                  <em>igual</em> ao UUID abaixo; depois enfileira mineração.
+                </li>
+              </ol>
+              {userId ? (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3 rounded-md border border-border bg-muted/40 p-3 text-xs">
+                  <span className="font-mono break-all text-foreground">{userId}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => void navigator.clipboard.writeText(userId)}
+                  >
+                    Copiar UUID
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           ) : (
             <div className="grid gap-3">
               <div className="flex flex-wrap gap-2">
