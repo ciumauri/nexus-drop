@@ -3,6 +3,46 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getNexusAuthHeaders } from "@/lib/nexus-auth-headers";
+import { cn } from "@/lib/utils";
+
+/**
+ * Botões “de verdade”: fundo sólido + texto branco + hover que muda cor de forma óbvia.
+ * Usamos variant default e className por cima (tw-merge ganha sobre bg-primary do tema).
+ */
+const miningBtn = cn(
+  "h-10 min-h-10 border-0 px-4 text-sm font-bold shadow-md",
+  "transition-[transform,box-shadow,filter,background-color] duration-150 ease-out",
+  "hover:shadow-xl hover:brightness-110 hover:-translate-y-0.5",
+  "active:translate-y-0 active:brightness-95 active:shadow-md",
+  "focus-visible:ring-4 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+);
+
+const miningMain = cn(miningBtn, "bg-primary text-primary-foreground focus-visible:ring-primary/60");
+const miningRadarOnly = cn(
+  miningBtn,
+  "bg-sky-600 text-white hover:bg-sky-500 focus-visible:ring-sky-400",
+  "dark:bg-sky-500 dark:hover:bg-sky-400",
+);
+const miningAliOnly = cn(
+  miningBtn,
+  "bg-violet-600 text-white hover:bg-violet-500 focus-visible:ring-violet-400",
+  "dark:bg-violet-500 dark:hover:bg-violet-400",
+);
+const miningQueueMain = cn(
+  miningBtn,
+  "min-w-[12rem] bg-emerald-700 text-white hover:bg-emerald-600 focus-visible:ring-emerald-500",
+  "dark:bg-emerald-600 dark:hover:bg-emerald-500",
+);
+const miningQueueSm = cn(
+  miningBtn,
+  "bg-teal-700 text-white hover:bg-teal-600 focus-visible:ring-teal-500",
+  "dark:bg-teal-600 dark:hover:bg-teal-500",
+);
+const miningDemo = cn(
+  miningBtn,
+  "bg-amber-600 text-white hover:bg-amber-500 focus-visible:ring-amber-400",
+  "dark:bg-amber-500 dark:hover:bg-amber-400",
+);
 
 type Props = {
   userId: string;
@@ -122,21 +162,26 @@ export function MiningAdminPanel({ userId }: Props) {
         <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_PRIVATE_ASSIGN_ONLY</code> +{" "}
         <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_ASSIGN_USER_ID</code>. Beat: AM-3 hora a hora (min. 10 UTC),
         AM-2 1×/dia — ajustes em{" "}
-        <strong className="font-medium text-foreground">Configuração</strong> (categoria Mineração).
+        <strong className="font-medium text-foreground">Configuração</strong> (categoria Mineração). Por defeito o radar grava
+        até <strong className="font-medium text-foreground">200</strong> produtos por tick (
+        <code className="text-xs bg-muted px-1 rounded">NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK</code>
+        , teto 500); se na base estiver <strong className="font-medium text-foreground">1</strong>, atualiza ou remove essa
+        chave.
       </p>
       {error ? <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p> : null}
 
       <div className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold">Correr agora</h2>
-        <div className="space-y-2 rounded-md bg-muted/30 p-3">
-          <p className="text-xs font-medium text-foreground">Síncrono (sem cron, sem Celery)</p>
+        <div className="space-y-3 rounded-lg border-2 border-border bg-card p-4 shadow-inner">
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground">Síncrono (sem cron, sem Celery)</p>
           <p className="text-xs text-muted-foreground">
             Corre no processo da API; pode demorar (HTTP aos marketplaces).
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-3">
             <Button
               type="button"
               variant="default"
+              className={cn(miningMain, "px-5")}
               disabled={syncBusy || miningBusy || seedDemoBusy}
               onClick={() => void executeSyncMining(["marketplace_spy", "aliexpress"])}
             >
@@ -144,8 +189,8 @@ export function MiningAdminPanel({ userId }: Props) {
             </Button>
             <Button
               type="button"
-              variant="secondary"
-              size="sm"
+              variant="default"
+              className={miningRadarOnly}
               disabled={syncBusy || miningBusy || seedDemoBusy}
               onClick={() => void executeSyncMining(["marketplace_spy"])}
             >
@@ -153,8 +198,8 @@ export function MiningAdminPanel({ userId }: Props) {
             </Button>
             <Button
               type="button"
-              variant="secondary"
-              size="sm"
+              variant="default"
+              className={miningAliOnly}
               disabled={syncBusy || miningBusy || seedDemoBusy}
               onClick={() => void executeSyncMining(["aliexpress"])}
             >
@@ -169,11 +214,12 @@ export function MiningAdminPanel({ userId }: Props) {
           ) : null}
         </div>
 
-        <p className="text-xs text-muted-foreground">Fila Celery (worker + Redis):</p>
-        <div className="flex flex-wrap gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-foreground">Fila Celery (worker + Redis)</p>
+        <div className="flex flex-wrap gap-3 rounded-lg border-2 border-border bg-card p-4">
           <Button
             type="button"
-            variant="outline"
+            variant="default"
+            className={miningQueueMain}
             disabled={miningBusy || syncBusy}
             onClick={() => void enqueueMining(["marketplace_spy", "aliexpress"])}
           >
@@ -181,8 +227,8 @@ export function MiningAdminPanel({ userId }: Props) {
           </Button>
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="default"
+            className={miningQueueSm}
             disabled={miningBusy || syncBusy}
             onClick={() => void enqueueMining(["marketplace_spy"])}
           >
@@ -190,8 +236,8 @@ export function MiningAdminPanel({ userId }: Props) {
           </Button>
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="default"
+            className={miningQueueSm}
             disabled={miningBusy || syncBusy}
             onClick={() => void enqueueMining(["aliexpress"])}
           >
@@ -211,8 +257,8 @@ export function MiningAdminPanel({ userId }: Props) {
           </p>
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="default"
+            className={miningDemo}
             disabled={seedDemoBusy || miningBusy || syncBusy}
             onClick={() => void seedDemoProducts()}
           >

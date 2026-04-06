@@ -27,9 +27,17 @@ _UUID_RE = re.compile(
 )
 
 
+# Alvo operacional: centenas de linhas por tick quando o radar traz candidatos suficientes.
+_DEFAULT_PERSISTS_PER_TICK = 200
+_MAX_PERSISTS_CEILING = 500
+
+
 def _max_persists_per_tick() -> int:
-    n = get_runtime_int("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK", 24)
-    return max(0, min(200, n))
+    n = get_runtime_int(
+        "NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK",
+        _DEFAULT_PERSISTS_PER_TICK,
+    )
+    return max(0, min(_MAX_PERSISTS_CEILING, n))
 
 
 def _merge_round_robin(by_pid: Dict[str, List[MarketplaceTrendCandidate]]) -> List[MarketplaceTrendCandidate]:

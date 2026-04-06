@@ -34,4 +34,4 @@ def test_get_runtime_int_json_parsed_value(monkeypatch: pytest.MonkeyPatch):
         '{"parsedValue": 42}',
     )
     invalidate_runtime_settings_cache()
-    assert get_runtime_int("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK", 24) == 42
+    assert get_runtime_int("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK", 200) == 42

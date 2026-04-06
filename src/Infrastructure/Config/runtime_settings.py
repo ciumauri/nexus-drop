@@ -226,9 +226,9 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
     (
         "NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK",
         "int",
-        24,
+        200,
         "Máx. persistências por tick (spy)",
-        "Linhas gravadas por execução do radar (todos os canais, round-robin).",
+        "Linhas gravadas por execução do radar (round-robin). Defeito 200; teto 500 no código.",
         "Mineração",
     ),
     (
