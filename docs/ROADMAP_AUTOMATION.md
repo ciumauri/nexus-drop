@@ -81,7 +81,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 ### A. Descoberta automática (auto-mining)
 
 - [x] **AM-1** — Alembic `005` / colunas `source`, `external_url`, `mined_at`; modelo SQLAlchemy; `MinedProductDraft`.
-- [x] **AM-3** — **Radar multi-marketplace (HTTP real nos 4 canais BR), primeiro na pipeline reversa:** `marketplace_spy` com **Mercado Livre** (API pública MLB), **Shopee BR**, **Amazon.com.br** (ASIN via resultados), **Magazine Luiza** (`__NEXT_DATA__`); modo `NEXUS_MARKETPLACE_SPY_MODE=stub` só para CI. Beat **horário** minuto 10 UTC (`nexus.mining_shopee_tick`). Persistência: `NEXUS_MINING_ASSIGN_USER_ID` ou stub persist; `NEXUS_MARKETPLACE_SPY_CHANNELS`, `NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK`, queries `NEXUS_SPY_*_QUERY`, `NEXUS_MINING_BRL_USD_RATE`. **Próximo:** parcerias oficiais / anti-bot; encadear demanda → fonte com AM-2.
+- [x] **AM-3** — **Radar multi-marketplace (HTTP real nos 4 canais BR), primeiro na pipeline reversa:** `marketplace_spy` com **Mercado Livre** (API pública MLB), **Shopee BR**, **Amazon.com.br** (ASIN via resultados), **Magazine Luiza** (`__NEXT_DATA__`); modo `NEXUS_MARKETPLACE_SPY_MODE=stub` só para CI. Beat **horário** minuto 10 UTC (`nexus.mining_shopee_tick`). Persistência: `NEXUS_MINING_ASSIGN_USER_ID` ou stub persist; `NEXUS_MARKETPLACE_SPY_CHANNELS`, `NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK`, queries `NEXUS_SPY_*_QUERY`, `NEXUS_MINING_BRL_USD_RATE`. **Próximo:** parcerias oficiais; **browser industrial** — Playwright **só no worker** + Ollama local para extrair SKU/categorização (ver [`docs/MINING_PLAYWRIGHT_PLAN.md`](./MINING_PLAYWRIGHT_PLAN.md)); encadear demanda → fonte com AM-2.
 - [x] **AM-2** — `nexus.mining_aliexpress_tick` + stub, Beat **05:00 UTC** (a seguir ao AM-3), opt-in persistência demo (`NEXUS_MINING_STUB_*`). **Próximo:** ingest AliExpress real (API/scraper estável, catálogo).
 - [x] **AM-4** — `products.cognitive_selection`, `POST /product/{id}/cognitive-score`, geração alinha payload (novo / `existing_product_id`), dashboard “Classificar”, activity log na classificação. **Próximo:** fila assíncrona para N grande + re-score no ingest minerador.
 - [x] **AM-5** — `opportunities` (008), stub persist, `GET/PATCH /tenant/opportunities`, bulk-status, dashboard (lote, CTA gerar campanha), sync `cognitive_selection` em oportunidades. **Próximo:** fila de scoring em volume + ingest sem só stub.
@@ -133,7 +133,7 @@ Transformar o Nexus num fluxo **quase autónomo**: o vendedor passa de “colar 
 
 ### Backend
 
-- [x] **AL-4** — `log_nexus_activity` em generate, publish, bulks, MarginGuard (opt-ins), oportunidades (PATCH + bulk), tick SH-2 (`NEXUS_SH_QUOTE_ACTIVITY_LOG`), classificação cognitiva, geração DALL·E (`NEXUS_IMAGE_GEN_ACTIVITY_LOG`). **Próximo:** eventos com preço live / republicação automática.
+- [x] **AL-4** — `log_nexus_activity` em generate, publish, bulks, MarginGuard (opt-ins), oportunidades (PATCH + bulk), tick SH-2 (`NEXUS_SH_QUOTE_ACTIVITY_LOG`), classificação cognitiva, geração DALL·E (`NEXUS_IMAGE_GEN_ACTIVITY_LOG`). **Próximo:** eventos com preço live / republicação automática; **fases do radar** (Playwright / Ollama) visíveis no `ActivityFeed` — ver [`docs/MINING_PLAYWRIGHT_PLAN.md`](./MINING_PLAYWRIGHT_PLAN.md).
 
 ### Frontend
 

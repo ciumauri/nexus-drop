@@ -47,7 +47,7 @@ web/src/
 1. **Dashboard** — `StatsCards` (mock), **AreaChart** (Recharts), lista **RecentCampaigns** (mock).
 2. **Nova campanha** (`/campaigns/new`) — formulário vazio; URL AliExpress, **Skeleton** durante `POST`, **Tabs** por cada um dos 7 pecados (`LUXURIA` … `PREGUICA`), **SinSelector**, **MobilePreview**.
 3. **Campanha existente** (`/campaigns/[id]`) — leitura da campanha persistida, com copies e prompts, sem misturar com o fluxo de criação.
-4. **Definições** (`/settings`) — **Integrações** (Meli / Amazon / Shopee) e, para quem tem **`profiles.is_platform_admin`**, **Administração do sistema** (configuração operacional `NEXUS_*` na base, sem expor segredos no browser).
+4. **Definições** (`/settings`) — **Integrações** (Meli / Amazon / Shopee); para **`profiles.is_platform_admin`**, separadores **Mineração** (radar / execução manual) e **Configuração** (resto dos `NEXUS_*` na base, sem expor segredos no browser). Evolução do radar com browser: [`docs/MINING_PLAYWRIGHT_PLAN.md`](./MINING_PLAYWRIGHT_PLAN.md).
 
 ## Variáveis de ambiente
 
