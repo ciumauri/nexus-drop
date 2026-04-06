@@ -72,6 +72,23 @@ def _dedup_hours() -> float:
     return max(0.5, min(168.0, h))
 
 
+def _is_stub_invalid_host(url: str) -> bool:
+    return "stub.nexus-drop.invalid" in (url or "").strip().lower()
+
+
+def _aliexpress_product_url(*, source: str, external_url: str) -> Optional[str]:
+    """Só preenche `aliexpress_url` com URL real do domínio AliExpress (nunca host de demo interno)."""
+    if "aliexpress" not in (source or "").lower():
+        return None
+    url = (external_url or "").strip()
+    if not url or _is_stub_invalid_host(url):
+        return None
+    low = url.lower()
+    if "aliexpress." in low:
+        return url
+    return None
+
+
 def try_persist_mined_product(
     *,
     source: str,
@@ -153,7 +170,7 @@ def try_persist_mined_product(
             user_id=user_id,
             name=name[:255],
             cost_usd=float(cost_usd),
-            aliexpress_url=external_url if "aliexpress" in source.lower() else None,
+            aliexpress_url=_aliexpress_product_url(source=source, external_url=external_url),
             prices={"USD": float(cost_usd)},
             status="active",
             source=source[:64],

@@ -10,8 +10,19 @@ import logging
 from typing import Any, Dict, Optional
 
 from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
+from src.Infrastructure.Config.runtime_settings import get_runtime_str
 
 logger = logging.getLogger(__name__)
+
+# Até existir pipeline AM-2 com SKU real, o stub aponta para o site oficial (URL real, não .invalid).
+_DEFAULT_AM2_STUB_LISTING_URL = "https://www.aliexpress.com/"
+
+
+def _am2_stub_external_url() -> str:
+    raw = get_runtime_str("NEXUS_AM2_STUB_LISTING_URL", "").strip()
+    if raw.startswith("http") and "stub.nexus-drop.invalid" not in raw.lower():
+        return raw[:2048]
+    return _DEFAULT_AM2_STUB_LISTING_URL
 
 
 def run_aliexpress_mining_scan_stub(requester_user_id: Optional[str] = None) -> Dict[str, Any]:
@@ -23,13 +34,17 @@ def run_aliexpress_mining_scan_stub(requester_user_id: Optional[str] = None) -> 
         "status": "stub",
         "pipeline": "AM-2",
         "items_queued": 0,
-        "message": "Placeholder: nenhum SKU processado.",
+        "message": (
+            "AM-2 ainda sem extração de SKU; a vitrine grava com link real ao AliExpress "
+            f"(defeito {_DEFAULT_AM2_STUB_LISTING_URL} ou NEXUS_AM2_STUB_LISTING_URL para um item)."
+        ),
     }
+    listing = _am2_stub_external_url()
     out.update(
         try_persist_stub_mined_product(
             source="aliexpress_stub",
-            name="[stub AM-2] Oportunidade demo AliExpress",
-            external_url="https://stub.nexus-drop.invalid/aliexpress/sample",
+            name="[AM-2 demo] AliExpress — marketplace (SKU quando pipeline estiver ativo)",
+            external_url=listing,
             requester_user_id=requester_user_id,
         )
     )

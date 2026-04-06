@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { resolveListingLink } from "@/lib/marketplace-listing-link";
 
 export type ProductRow = {
   product_id: number;
@@ -33,6 +34,8 @@ export type ProductRow = {
   cost_usd: number;
   prices?: Record<string, number>;
   aliexpress_url?: string | null;
+  /** URL do anúncio na origem (spy / mineração); usada quando não há AliExpress. */
+  external_url?: string | null;
   status?: string | null;
   /** AM-1 / AM-5: proveniência auto-mining */
   source?: string | null;
@@ -242,18 +245,21 @@ export function InventoryDataTable({
       {
         id: "link",
         header: () => <span className="sr-only">Link</span>,
-        cell: ({ row }) =>
-          row.original.aliexpress_url ? (
+        cell: ({ row }) => {
+          const link = resolveListingLink(row.original);
+          return link ? (
             <Link
               className="whitespace-nowrap text-xs text-primary underline underline-offset-4"
-              href={row.original.aliexpress_url}
+              href={link.href}
               target="_blank"
+              rel="noopener noreferrer"
             >
-              AliExpress
+              {link.label}
             </Link>
           ) : (
             "—"
-          ),
+          );
+        },
         enableSorting: false,
       },
     ],

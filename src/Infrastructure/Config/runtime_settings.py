@@ -208,6 +208,14 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "Mineração",
     ),
     (
+        "NEXUS_AM2_STUB_LISTING_URL",
+        "str",
+        "",
+        "URL real AM-2 (stub)",
+        "Com AM-2 ainda sem SKU, o job grava este link na vitrine (ex. item em aliexpress.com). Vazio = homepage.",
+        "Mineração",
+    ),
+    (
         "NEXUS_MARKETPLACE_SPY_CHANNELS",
         "str",
         "all",
