@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-stress test-integration ci logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-stress test-integration test-mining-live ci logs health
 
 # Default target
 help:
@@ -14,6 +14,7 @@ help:
 	@echo "  ci         - Gate local: pytest (sem integração) + tsc no web"
 	@echo "  test-bulk  - Limites bulk / fila (BP-5, pytest local)"
 	@echo "  test-integration - Redis + idempotência + /health (carrega .env se existir)"
+	@echo "  test-mining-live - HTTP real: mineração admin (NEXUS_LIVE_*; API tem de estar a correr)"
 	@echo "  lint       - Run code linting"
 	@echo "  format     - Format code with black"
 	@echo ""
@@ -93,6 +94,9 @@ test-stress:
 
 test-integration:
 	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; export RUN_INTEGRATION=1; pytest tests/test_integration_bulk.py -q'
+
+test-mining-live:
+	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; python3 scripts/test_mining_live.py'
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."

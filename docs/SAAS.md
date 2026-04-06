@@ -100,6 +100,8 @@ SELECT id, email, is_platform_admin FROM public.profiles WHERE is_platform_admin
 
 Depois de iniciares sessão com esse utilizador, em **`/settings`** aparece o separador **Administração do sistema**, onde podes editar toggles e limiares operacionais (`NEXUS_*` gravados em `system_runtime_settings`). A página usa **`GET /tenant/admin/session`** (admin + lista de settings num só pedido, em paralelo com integrações) para reduzir latência. **Segredos** (chaves API, URLs de infra) continuam no `.env`; vê [`.env.example`](../.env.example) na raiz.
 
+Para **validar a API em execução** (HTTP real, `execute-sync` com os dados que o servidor devolve, incluindo Playwright quando `NEXUS_MARKETPLACE_SPY_MODE=playwright`): com a API de pé, define `NEXUS_LIVE_USER_ID` (o mesmo UUID admin) e corre **`make test-mining-live`** ou `python scripts/test_mining_live.py` (opções e JWT em `.env.example`).
+
 ### `system_runtime_settings` sem linhas — é normal
 
 A tabela **pode ficar vazia para sempre** se nunca gravares pela UI: a API e os workers usam a mesma ordem de precedência — **valor na linha da tabela** (se existir) → **variável no `.env`** com o mesmo nome → **defeito no código**. O painel de admin mostra sempre o valor *efectivo* e a origem (`default`, `environment` ou `database`).
