@@ -385,6 +385,16 @@ class AdminMiningRunResponse(BaseModel):
     message: str
 
 
+class AdminMiningSyncResponse(BaseModel):
+    """Resultado de mineração corrida no processo da API (sem fila Celery)."""
+
+    ok: bool
+    jobs: List[str]
+    marketplace_spy: Optional[Dict[str, Any]] = None
+    aliexpress: Optional[Dict[str, Any]] = None
+    message: str
+
+
 class AdminMiningSeedDemoBody(BaseModel):
     count: int = Field(default=2, ge=1, le=5)
 
@@ -1142,6 +1152,52 @@ def tenant_admin_mining_run(
         ok=True,
         tasks=tasks_out,
         message="Tarefas enfileiradas. Confirma que o worker Celery está a consumir a fila `nexus`.",
+    )
+
+
+@app.post("/tenant/admin/mining/execute-sync", response_model=AdminMiningSyncResponse)
+def tenant_admin_mining_execute_sync(
+    body: AdminMiningRunBody,
+    authorization: Annotated[Optional[str], Header()] = None,
+    user_id: Optional[str] = None,
+):
+    """Executa AM-3 e/ou AM-2 já neste pedido (ignora cron e não usa Redis/Celery). Pode demorar (HTTP aos marketplaces)."""
+    from src.Application.Services.aliexpress_mining_stub import run_aliexpress_mining_scan_stub
+    from src.Application.Services.marketplace_spy.service import run_marketplace_spy_tick
+    from src.Infrastructure.Auth.platform_admin import is_platform_admin
+    from src.Infrastructure.Config.runtime_settings import get_runtime_bool
+    from src.Infrastructure.Persistence.database import SessionLocal
+
+    uid = resolve_user_id_optional_jwt(authorization, user_id)
+    db = SessionLocal()
+    try:
+        if not is_platform_admin(db, uid):
+            raise HTTPException(status_code=403, detail="Apenas administradores da plataforma.")
+    finally:
+        db.close()
+
+    jobs = _normalize_admin_mining_jobs(body.jobs)
+    spy_out: Optional[Dict[str, Any]] = None
+    ali_out: Optional[Dict[str, Any]] = None
+
+    if "marketplace_spy" in jobs:
+        if get_runtime_bool("NEXUS_MINING_SHOPEE_DISABLED", default=False):
+            spy_out = {"skipped": True, "reason": "NEXUS_MINING_SHOPEE_DISABLED"}
+        else:
+            spy_out = run_marketplace_spy_tick()
+
+    if "aliexpress" in jobs:
+        if get_runtime_bool("NEXUS_MINING_ALIEXPRESS_DISABLED", default=False):
+            ali_out = {"skipped": True, "reason": "NEXUS_MINING_ALIEXPRESS_DISABLED"}
+        else:
+            ali_out = run_aliexpress_mining_scan_stub()
+
+    return AdminMiningSyncResponse(
+        ok=True,
+        jobs=list(jobs),
+        marketplace_spy=spy_out,
+        aliexpress=ali_out,
+        message="Mineração executada no servidor. Vê `marketplace_spy` / `aliexpress` para detalhe.",
     )
 
 

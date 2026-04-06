@@ -45,6 +45,8 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
   const [loaded, setLoaded] = useState(() => prefetchedSettings !== undefined);
   const [miningBusy, setMiningBusy] = useState(false);
   const [miningFeedback, setMiningFeedback] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const [seedDemoBusy, setSeedDemoBusy] = useState(false);
   const [seedDemoFeedback, setSeedDemoFeedback] = useState<string | null>(null);
 
@@ -152,6 +154,34 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
     }
   }
 
+  async function executeSyncMining(jobs: ("aliexpress" | "marketplace_spy")[]) {
+    if (!userId) return;
+    setSyncBusy(true);
+    setSyncFeedback(null);
+    setError(null);
+    try {
+      const auth = await getNexusAuthHeaders();
+      const res = await fetch("/api/nexus/tenant/admin/mining/execute-sync", {
+        method: "POST",
+        headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ jobs }),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        setError(text || res.statusText);
+        return;
+      }
+      try {
+        const data = JSON.parse(text) as Record<string, unknown>;
+        setSyncFeedback(JSON.stringify(data, null, 2));
+      } catch {
+        setSyncFeedback(text);
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
   async function seedDemoProducts() {
     if (!userId) return;
     setSeedDemoBusy(true);
@@ -241,11 +271,55 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
           utilizador stub). Modo <code className="text-xs bg-muted px-1 rounded">NEXUS_MARKETPLACE_SPY_MODE=stub</code> só para
           testes.
         </p>
+
+        <div className="space-y-2 rounded-md bg-muted/30 p-3">
+          <p className="text-xs font-medium text-foreground">Correr agora (manual, sem cron, sem Celery)</p>
+          <p className="text-xs text-muted-foreground">
+            Executa no próprio servidor API — não precisa de worker nem Redis. O pedido pode demorar (chamadas HTTP aos
+            marketplaces).
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="default"
+              disabled={syncBusy || miningBusy || saving || seedDemoBusy}
+              onClick={() => void executeSyncMining(["marketplace_spy", "aliexpress"])}
+            >
+              Executar 1 → 2 agora (AM-3 + AM-2)
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={syncBusy || miningBusy || saving || seedDemoBusy}
+              onClick={() => void executeSyncMining(["marketplace_spy"])}
+            >
+              Só radar AM-3 agora
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={syncBusy || miningBusy || saving || seedDemoBusy}
+              onClick={() => void executeSyncMining(["aliexpress"])}
+            >
+              Só AM-2 agora
+            </Button>
+          </div>
+          {syncBusy ? <p className="text-xs text-muted-foreground">A executar mineração…</p> : null}
+          {syncFeedback ? (
+            <pre className="max-h-64 overflow-auto text-xs whitespace-pre-wrap rounded-md bg-muted p-3 font-mono">
+              {syncFeedback}
+            </pre>
+          ) : null}
+        </div>
+
+        <p className="text-xs text-muted-foreground">Alternativa — enfileirar na fila Celery (requer worker + Redis):</p>
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            variant="secondary"
-            disabled={miningBusy || saving}
+            variant="outline"
+            disabled={miningBusy || syncBusy || saving}
             onClick={() => void enqueueMining(["marketplace_spy", "aliexpress"])}
           >
             Enfileirar 1 → 2 (AM-3 + AM-2)
@@ -254,7 +328,7 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
             type="button"
             variant="outline"
             size="sm"
-            disabled={miningBusy || saving}
+            disabled={miningBusy || syncBusy || saving}
             onClick={() => void enqueueMining(["marketplace_spy"])}
           >
             Só 1 — radar (AM-3)
@@ -263,7 +337,7 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
             type="button"
             variant="outline"
             size="sm"
-            disabled={miningBusy || saving}
+            disabled={miningBusy || syncBusy || saving}
             onClick={() => void enqueueMining(["aliexpress"])}
           >
             Só 2 — AliExpress (AM-2)
@@ -284,7 +358,7 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
             type="button"
             variant="outline"
             size="sm"
-            disabled={seedDemoBusy || miningBusy || saving}
+            disabled={seedDemoBusy || miningBusy || syncBusy || saving}
             onClick={() => void seedDemoProducts()}
           >
             Inserir 3 produtos demo nesta conta
