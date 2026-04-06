@@ -232,6 +232,14 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "Mineração",
     ),
     (
+        "NEXUS_MINING_ACTIVITY_LOG_USER_ID",
+        "str",
+        "",
+        "UUID do resumo AM-3 no feed",
+        "auth.users.id que recebe uma linha em activity_logs após cada tick do radar (vazio = não regista).",
+        "Mineração",
+    ),
+    (
         "NEXUS_SPY_STUB_COST_USD",
         "float",
         9.99,

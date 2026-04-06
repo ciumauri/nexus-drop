@@ -25,6 +25,12 @@ Ou, para **sobrepor** o valor em cache da tabela `system_runtime_settings` neste
 
 Saída: JSON no stdout (candidatos por canal, persistências, erros).
 
+Activity feed (dashboard)
+-------------------------
+Para aparecer uma linha em ``activity_logs`` após o tick, define ``NEXUS_MINING_ACTIVITY_LOG_USER_ID``
+com o teu UUID Supabase (o mesmo utilizador vê o resumo no /dashboard). Sem isso, o tick corre mas
+não regista feed.
+
 Expectativa de volume
 ---------------------
 Não há garantia de “100–1000” por execução: `NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK`

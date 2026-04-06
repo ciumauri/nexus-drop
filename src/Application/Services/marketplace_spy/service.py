@@ -8,16 +8,23 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Optional
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.mining_persist import try_persist_mined_product
 from src.Application.Services.marketplace_spy.mode import marketplace_spy_mode_is_stub
 from src.Application.Services.marketplace_spy.playwright_spies import collect_all_channels_playwright
 from src.Application.Services.marketplace_spy.registry import iter_enabled_marketplace_spies
-from src.Infrastructure.Config.runtime_settings import get_runtime_float, get_runtime_int
+from src.Infrastructure.Config.runtime_settings import get_runtime_float, get_runtime_int, get_runtime_str
+from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 
 logger = logging.getLogger(__name__)
+
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.I,
+)
 
 
 def _max_persists_per_tick() -> int:
@@ -58,6 +65,56 @@ def _persist_source_key(c: MarketplaceTrendCandidate) -> str:
     return f"{base}_{hashlib.sha256(url).hexdigest()[:14]}"[:64]
 
 
+def _activity_log_target_user_id(requester_user_id: Optional[str]) -> Optional[str]:
+    """Quem vê o evento no ActivityFeed (RLS: só esse UUID)."""
+    r = (requester_user_id or "").strip()
+    if r:
+        return r
+    return get_runtime_str("NEXUS_MINING_ACTIVITY_LOG_USER_ID", "").strip() or None
+
+
+def _emit_spy_tick_activity(
+    *,
+    requester_user_id: Optional[str],
+    per_channel: Dict[str, Any],
+    candidates_total: int,
+    persist_results: List[Dict[str, Any]],
+    stub_mode: bool,
+) -> None:
+    uid = _activity_log_target_user_id(requester_user_id)
+    if not uid or not _UUID_RE.match(uid):
+        return
+
+    inserted = sum(1 for r in persist_results if r.get("mining_persist") == "inserted")
+    ch_counts: Dict[str, int] = {}
+    for pid, meta in per_channel.items():
+        if isinstance(meta, dict) and "error" not in meta:
+            ch_counts[pid] = int(meta.get("count") or 0)
+        elif isinstance(meta, dict):
+            ch_counts[pid] = -1
+        else:
+            ch_counts[pid] = 0
+
+    mode = "stub" if stub_mode else "playwright"
+    msg = (
+        f"Radar AM-3 ({mode}): {candidates_total} candidatos, {inserted} novos na vitrine "
+        f"({len(persist_results)} tentativas de gravação)."
+    )
+    log_nexus_activity(
+        uid,
+        msg,
+        "success" if inserted > 0 else "info",
+        {
+            "source": "marketplace_spy",
+            "mode": mode,
+            "channel_counts": ch_counts,
+            "candidates_total": candidates_total,
+            "persist_attempts": len(persist_results),
+            "inserted": inserted,
+        },
+    )
+
+
 def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, Any]:
     """
     Radar de demanda em N marketplaces; persistência na vitrine pública (produtos sem `user_id`),
@@ -68,8 +125,9 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
     by_pid: Dict[str, List[MarketplaceTrendCandidate]] = {}
 
     providers = list(iter_enabled_marketplace_spies())
+    stub_mode = marketplace_spy_mode_is_stub()
 
-    if marketplace_spy_mode_is_stub():
+    if stub_mode:
         for provider in providers:
             pid = provider.provider_id
             try:
@@ -127,7 +185,7 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
         persist_results.append({"channel_id": c.channel_id, **pr})
         persisted += 1
 
-    return {
+    out: Dict[str, Any] = {
         "status": "ok",
         "strategy": "multi_marketplace_spy",
         "channels": per_channel,
@@ -135,3 +193,14 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
         "stub_persist_attempted": persisted,
         "stub_persist_details": persist_results,
     }
+    try:
+        _emit_spy_tick_activity(
+            requester_user_id=requester_user_id,
+            per_channel=per_channel,
+            candidates_total=len(merged),
+            persist_results=persist_results,
+            stub_mode=stub_mode,
+        )
+    except Exception:
+        logger.exception("marketplace_spy: falha ao registar activity_logs (ignorado)")
+    return out
