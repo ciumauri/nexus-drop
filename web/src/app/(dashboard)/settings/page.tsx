@@ -11,6 +11,7 @@ import {
   type IntegrationRow,
   type TenantIntegrationsPayload,
 } from "@/components/nexus/integration-channel-panel";
+import { MiningAdminPanel } from "@/components/nexus/mining-admin-panel";
 import {
   RuntimeAdminPanel,
   type RuntimeSettingRow,
@@ -116,8 +117,10 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Definições</h1>
         <p className="text-sm text-muted-foreground">
-          Integrações por canal e, para administradores, configuração operacional do sistema (sem substituir
-          segredos no <code className="text-xs bg-muted px-1 rounded">.env</code>).
+          Integrações por canal; para administradores, <strong className="font-medium text-foreground">Mineração</strong>{" "}
+          (radar e execução manual) à parte de <strong className="font-medium text-foreground">Configuração</strong>{" "}
+          (resto das chaves operacionais, sem substituir segredos no{" "}
+          <code className="text-xs bg-muted px-1 rounded">.env</code>).
         </p>
       </div>
 
@@ -144,7 +147,8 @@ export default function SettingsPage() {
         <Tabs defaultValue="integrations">
           <TabsList className="flex flex-wrap h-auto gap-1">
             <TabsTrigger value="integrations">Integrações</TabsTrigger>
-            {isPlatformAdmin ? <TabsTrigger value="admin">Administração do sistema</TabsTrigger> : null}
+            {isPlatformAdmin ? <TabsTrigger value="mining">Mineração</TabsTrigger> : null}
+            {isPlatformAdmin ? <TabsTrigger value="admin">Configuração</TabsTrigger> : null}
           </TabsList>
           <TabsContent value="integrations" className="mt-4 space-y-4">
             <p className="text-sm text-muted-foreground">
@@ -193,8 +197,25 @@ export default function SettingsPage() {
             </Tabs>
           </TabsContent>
           {isPlatformAdmin && adminSettings ? (
+            <TabsContent value="mining" className="mt-4 space-y-8">
+              <MiningAdminPanel userId={userId} />
+              <div className="space-y-2">
+                <h2 className="text-base font-semibold">Parâmetros de mineração</h2>
+                <RuntimeAdminPanel
+                  userId={userId}
+                  prefetchedSettings={adminSettings}
+                  settingsScope="mining_only"
+                />
+              </div>
+            </TabsContent>
+          ) : null}
+          {isPlatformAdmin && adminSettings ? (
             <TabsContent value="admin" className="mt-4">
-              <RuntimeAdminPanel userId={userId} prefetchedSettings={adminSettings} />
+              <RuntimeAdminPanel
+                userId={userId}
+                prefetchedSettings={adminSettings}
+                settingsScope="no_mining"
+              />
             </TabsContent>
           ) : null}
         </Tabs>
