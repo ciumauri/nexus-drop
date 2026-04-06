@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Set
 from urllib.parse import quote_plus
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
+from src.Application.Services.marketplace_spy.mining_proxy import mining_proxy_enabled, pick_playwright_proxy
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_magalu_walk,
     candidates_from_shopee_hrefs,
@@ -43,12 +44,18 @@ def _meli_list_slug() -> str:
     return s or "celular"
 
 
-def _new_context(browser: Any) -> Any:
-    return browser.new_context(
-        user_agent=_DEFAULT_UA,
-        locale="pt-BR",
-        viewport={"width": 1280, "height": 800},
-    )
+def _new_context(browser: Any, **extra: Any) -> Any:
+    kwargs: Dict[str, Any] = {
+        "user_agent": _DEFAULT_UA,
+        "locale": "pt-BR",
+        "viewport": {"width": 1280, "height": 800},
+    }
+    kwargs.update(extra)
+    pxy = pick_playwright_proxy()
+    if pxy:
+        kwargs["proxy"] = pxy
+        logger.debug("playwright: contexto com proxy %s", pxy.get("server"))
+    return browser.new_context(**kwargs)
 
 
 def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
@@ -75,9 +82,8 @@ def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTr
 def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
     kw = get_runtime_str("NEXUS_SPY_SHOPEE_QUERY", "fone bluetooth").strip() or "fone bluetooth"
     url = f"https://shopee.com.br/search?keyword={quote_plus(kw)}"
-    ctx = browser.new_context(
-        user_agent=_DEFAULT_UA,
-        locale="pt-BR",
+    ctx = _new_context(
+        browser,
         viewport={"width": 1280, "height": 900},
         extra_http_headers={
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
@@ -253,6 +259,8 @@ def collect_all_channels_playwright(channel_ids: Set[str]) -> Dict[str, List[Mar
     out: Dict[str, List[MarketplaceTrendCandidate]] = {pid: [] for pid in channel_ids}
 
     with sync_playwright() as p:
+        if mining_proxy_enabled():
+            logger.info("playwright: ENABLE_PROXY ativo — contextos usam proxy de CUSTOM_PROXIES")
         browser = p.chromium.launch(
             headless=True,
             args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
