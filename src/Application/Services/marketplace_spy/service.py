@@ -181,6 +181,7 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
             external_url=ext_url,
             cost_usd=usd,
             requester_user_id=requester_user_id,
+            is_trending=bool(c.is_trending),
         )
         persist_results.append({"channel_id": c.channel_id, **pr})
         persisted += 1

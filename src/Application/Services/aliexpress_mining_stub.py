@@ -46,6 +46,7 @@ def run_aliexpress_mining_scan_stub(requester_user_id: Optional[str] = None) -> 
             name="[AM-2 demo] AliExpress — marketplace (SKU quando pipeline estiver ativo)",
             external_url=listing,
             requester_user_id=requester_user_id,
+            is_trending=True,
         )
     )
     return out

@@ -96,6 +96,7 @@ def try_persist_mined_product(
     external_url: str,
     cost_usd: float = 9.99,
     requester_user_id: Optional[str] = None,
+    is_trending: Optional[bool] = True,
 ) -> Dict[str, Any]:
     """
     Insere linha em `products` (vitrine pública: `user_id` NULL) para todos os tenants verem e usarem em campanhas.
@@ -103,6 +104,7 @@ def try_persist_mined_product(
     Com `NEXUS_MINING_PRIVATE_ASSIGN_ONLY=true`: grava na conta de `NEXUS_MINING_ASSIGN_USER_ID` ou do pedido (legado).
     Com `NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID`: grava nesse UUID (testes / demo privada).
     Deduplica por `external_url` (http) no mesmo âmbito (público vs tenant).
+    `is_trending`: sinal da vitrine (listas tendência / radar); `None` grava NULL.
     """
     user_id = _resolve_persist_user_id(requester_user_id=requester_user_id)
     if user_id is None and _stub_persist_enabled() and not _stub_user_id():
@@ -176,6 +178,7 @@ def try_persist_mined_product(
             source=source[:64],
             external_url=external_url,
             mined_at=mined,
+            is_trending=is_trending,
         )
         db.add(row)
         db.flush()
@@ -235,6 +238,7 @@ def try_persist_stub_mined_product(
     external_url: str,
     cost_usd: float = 9.99,
     requester_user_id: Optional[str] = None,
+    is_trending: Optional[bool] = True,
 ) -> Dict[str, Any]:
     """Alias retrocompatível com o nome antigo."""
     return try_persist_mined_product(
@@ -243,4 +247,5 @@ def try_persist_stub_mined_product(
         external_url=external_url,
         cost_usd=cost_usd,
         requester_user_id=requester_user_id,
+        is_trending=is_trending,
     )

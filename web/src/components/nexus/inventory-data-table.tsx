@@ -43,6 +43,8 @@ export type ProductRow = {
   cognitive_selection?: { pecado_primario?: string } | null;
   /** ISO; se definido, o produto está em “Meus produtos”. */
   seller_shortlist_at?: string | null;
+  /** Radar / listas tendência (vitrine). */
+  is_trending?: boolean | null;
 };
 
 type Props = {
@@ -135,6 +137,11 @@ export function InventoryDataTable({
               {row.original.status ? (
                 <Badge variant="secondary" className="shrink-0 font-normal text-xs">
                   {row.original.status}
+                </Badge>
+              ) : null}
+              {row.original.is_trending === true ? (
+                <Badge className="shrink-0 border-amber-500/60 bg-amber-500/15 font-normal text-[0.65rem] text-amber-950 dark:text-amber-100">
+                  Em alta
                 </Badge>
               ) : null}
               {row.original.source ? (

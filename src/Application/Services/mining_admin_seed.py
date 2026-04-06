@@ -51,6 +51,7 @@ def run_admin_seed_demo_mined(user_id: str, count: int) -> Dict[str, Any]:
                 source=source[:64],
                 external_url=url,
                 mined_at=now,
+                is_trending=True,
             )
             db.add(row)
             db.flush()

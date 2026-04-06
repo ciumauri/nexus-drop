@@ -1930,6 +1930,7 @@ def list_products(
                 "seller_shortlist_at": (
                     p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
                 ),
+                "is_trending": p.is_trending,
             }
             for p in rows
         ]
@@ -1971,6 +1972,7 @@ def get_product(
             "seller_shortlist_at": (
                 p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
             ),
+            "is_trending": p.is_trending,
         }
     finally:
         db.close()

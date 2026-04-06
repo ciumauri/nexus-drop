@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, desc, nullslast, or_
+from sqlalchemy import and_, case, desc, nullslast, or_
 from typing import List, Optional, Dict, Any, Tuple
 from .models import Product, Campaign, Publication, ExchangeRate
 from datetime import datetime, timedelta
@@ -32,6 +32,9 @@ class ProductRepository:
         shortlist_only: bool = False,
     ) -> List[Product]:
         q = self.db.query(Product)
+        # Prioridade na vitrine minerada: oportunidades marcadas como tendência primeiro
+        _trend_order = case((Product.is_trending.is_(True), 1), else_=0)
+
         if shortlist_only:
             if not user_id:
                 return []
@@ -43,7 +46,11 @@ class ProductRepository:
         elif mined_only:
             # Catálogo minerado partilhado (sem dono de tenant)
             q = q.filter(Product.user_id.is_(None), Product.source.isnot(None))
-            q = q.order_by(nullslast(desc(Product.mined_at)), desc(Product.created_at))
+            q = q.order_by(
+                desc(_trend_order),
+                nullslast(desc(Product.mined_at)),
+                desc(Product.created_at),
+            )
         elif manual_only:
             if not user_id:
                 return []
@@ -62,7 +69,7 @@ class ProductRepository:
                     Product.user_id.is_(None),
                     Product.source.isnot(None),
                 )
-            q = q.order_by(Product.created_at.desc())
+            q = q.order_by(desc(_trend_order), Product.created_at.desc())
         return q.offset(skip).limit(limit).all()
     
     def update(self, product_id: int, update_data: Dict[str, Any]) -> Optional[Product]:

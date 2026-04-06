@@ -25,6 +25,7 @@ type ProductListItem = {
   mined_at?: string | null;
   cognitive_selection?: { pecado_primario?: string } | null;
   seller_shortlist_at?: string | null;
+  is_trending?: boolean | null;
 };
 
 export function ProductsPage() {

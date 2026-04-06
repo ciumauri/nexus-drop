@@ -26,6 +26,8 @@ class Product(Base):
     source = Column(String(64), nullable=True)
     external_url = Column(Text, nullable=True)
     mined_at = Column(DateTime(timezone=True), nullable=True)
+    # AM-3 / vitrine: candidato de lista tendência / mais vendidos (nullable = manual ou legado)
+    is_trending = Column(Boolean, nullable=True)
     # AM-4: pecado / justificativa do CognitiveArbitrageSelector (antes do dashboard / campanha)
     cognitive_selection = Column(JSON, nullable=True)
     # Favoritos do vendedor: campanhas em lote a partir de “Meus produtos”

@@ -37,6 +37,7 @@ def client(monkeypatch):
                     mined_at=None,
                     cognitive_selection=None,
                     seller_shortlist_at=None,
+                    is_trending=True,
                     user_id="tenant-a",
                 )
             return None
