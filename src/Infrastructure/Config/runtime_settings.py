@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -83,24 +84,53 @@ def get_runtime_bool(key: str, *, default: bool = False) -> bool:
     return _parse_bool(v, default)
 
 
+def _coerce_numeric_from_raw(raw: Optional[str]) -> Optional[float]:
+    """Aceita número em texto ou JSON acidental `{\"parsedValue\": n}` na coluna `value`."""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    if s.startswith("{"):
+        try:
+            o = json.loads(s)
+            if isinstance(o, dict):
+                pv = o.get("parsedValue")
+                if pv is not None:
+                    return float(pv)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+    return None
+
+
 def get_runtime_int(key: str, default: int) -> int:
     v = get_runtime_raw(key)
     if v is None:
         return default
-    try:
-        return int(str(v).strip())
-    except ValueError:
-        return default
+    n = _coerce_numeric_from_raw(v)
+    if n is not None:
+        try:
+            return int(n)
+        except (ValueError, OverflowError):
+            return default
+    return default
 
 
 def get_runtime_float(key: str, default: float) -> float:
     v = get_runtime_raw(key)
     if v is None:
         return default
-    try:
-        return float(str(v).strip())
-    except ValueError:
-        return default
+    n = _coerce_numeric_from_raw(v)
+    if n is not None:
+        try:
+            return float(n)
+        except (ValueError, OverflowError):
+            return default
+    return default
 
 
 # (key, kind, default, label_pt, description_pt, category_pt)

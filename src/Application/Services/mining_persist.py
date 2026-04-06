@@ -135,11 +135,17 @@ def try_persist_mined_product(
                 .first()
             )
         if exists:
+            h = float(hours)
             return {
                 "mining_persist": "skipped",
                 "stub_persist": "skipped",
                 "stub_persist_reason": "dedup_window",
-                "stub_persist_hours": hours,
+                "stub_persist_hours": h,
+                "mining_persist_hint": (
+                    "Já existe na vitrine um produto com o mesmo URL (ou mesma fonte) "
+                    f"nas últimas {h:g} h. Aguarda, reduz NEXUS_MINING_STUB_DEDUP_HOURS na configuração, "
+                    "ou remove/apaga a linha duplicada em produtos."
+                ),
             }
 
         mined = datetime.now(timezone.utc)

@@ -71,6 +71,9 @@ def _assert_aliexpress_shape(ali: dict) -> None:
     assert isinstance(ali.get("message"), str)
     assert "mining_persist" in ali
     assert "stub_persist" in ali
+    if ali.get("stub_persist_reason") == "dedup_window":
+        assert isinstance(ali.get("stub_persist_hours"), (int, float))
+        assert isinstance(ali.get("mining_persist_hint"), str)
 
 
 def test_execute_sync_both_jobs_validates_marketplace_spy_and_aliexpress(client_admin_real_mining):
