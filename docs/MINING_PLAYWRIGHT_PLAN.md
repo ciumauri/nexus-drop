@@ -1,6 +1,6 @@
 # Plano: mineração com browser (Playwright) + LLM local (Ollama)
 
-Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2** além do `httpx` actual (`src/Application/Services/marketplace_spy/http_spies.py`). O código ainda não inclui Playwright; este ficheiro define o alvo.
+Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2**. A coleta AM-3 usa **Playwright** (`playwright_spies.py`) e parsers em `mining_page_parse.py`; este ficheiro cobre a fase seguinte (Ollama, transparência AL-4, Docker fino).
 
 ## Por que Playwright (e não Selenium)
 
@@ -12,7 +12,7 @@ Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2**
 
 ## Estado actual no repositório
 
-- **AM-3:** `httpx` + JSON/HTML estático.
+- **AM-3:** Playwright (Chromium) + HTML/JSON parseado nos 4 canais BR.
 - **AM-2:** stub AliExpress.
 - **AL-4:** `log_nexus_activity` em vários fluxos; ainda sem eventos tipo "robô a navegar na Shopee".
 
@@ -20,8 +20,8 @@ Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2**
 
 ### 1. Worker de captura (AM-3)
 
-- Tarefa Celery (ou ramo de `run_marketplace_spy_tick` quando flag `NEXUS_SPY_PLAYWRIGHT_ENABLED` ou similar estiver ligada).
-- Playwright **só na imagem/container do worker**.
+- `run_marketplace_spy_tick` com `NEXUS_MARKETPLACE_SPY_MODE` ≠ `stub` usa Playwright (ver `playwright_spies.py`).
+- Playwright na imagem **worker** (e na API se usares `execute-sync` ou tick in-process).
 - Abrir páginas de mais vendidos / tendência por marketplace BR (URLs configuráveis).
 - Esperar estabilidade (load state / rede, com timeouts seguros).
 - Extrair texto limpo ou HTML reduzido da zona útil.
@@ -39,9 +39,8 @@ Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2**
 
 ## Docker
 
-- Dependência `playwright` apenas no **Dockerfile do worker**.
-- `playwright install` de Chromium (ou browser mínimo) no build.
-- API permanece sem browsers.
+- `playwright` em `requirements.txt`; `playwright install --with-deps chromium` no **Dockerfile.dev** e **Dockerfile.prod** (API e worker partilham imagem em compose prod — ambos podem lançar browser se `execute-sync` ou tarefas o exigirem).
+- Para reduzir superfície, podes no futuro separar imagem só-worker com browser.
 
 ## Transparência (extensão AL-4)
 
@@ -56,8 +55,9 @@ Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2**
 ## Referências de código
 
 - `src/Application/Services/marketplace_spy/service.py`
-- `src/Application/Services/marketplace_spy/http_spies.py`
+- `src/Application/Services/marketplace_spy/playwright_spies.py`
+- `src/Application/Services/marketplace_spy/mining_page_parse.py`
 - `src/Application/Services/mining_persist.py`
 - `src/Infrastructure/External/supabase_activity_log.py`
 
-Manter `NEXUS_MARKETPLACE_SPY_MODE=stub` e o path httpx como fallback quando Playwright estiver desligado ou a falhar.
+Manter `NEXUS_MARKETPLACE_SPY_MODE=stub` em CI; em produção usar `playwright` (por defeito nas runtime settings) quando quiseres coleta real.
