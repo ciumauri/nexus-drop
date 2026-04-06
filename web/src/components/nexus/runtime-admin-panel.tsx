@@ -234,12 +234,12 @@ export function RuntimeAdminPanel({ userId, prefetchedSettings }: Props) {
       <div className="space-y-3 rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold">Mineração reversa (workers)</h2>
         <p className="text-xs text-muted-foreground">
-          Fluxo canónico: <strong className="font-medium text-foreground">1.</strong> radar nos marketplaces (AM-3) →{" "}
-          <strong className="font-medium text-foreground">2.</strong> fonte AliExpress (AM-2). O Beat corre na mesma
-          ordem: AM-3 às 04:00 UTC, AM-2 às 05:00 UTC. O worker precisa de Redis; com{" "}
-          <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_PERSIST</code> e{" "}
-          <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_STUB_USER_ID</code> os stubs gravam produtos de
-          demonstração.
+          Fluxo canónico: <strong className="font-medium text-foreground">1.</strong> radar HTTP em ML, Shopee BR, Amazon BR e
+          Magalu (AM-3) — <strong className="font-medium text-foreground">a cada hora</strong> (minuto 10 UTC) —{" "}
+          <strong className="font-medium text-foreground">2.</strong> AliExpress (AM-2) 1×/dia. Gravação na vitrine:{" "}
+          <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_ASSIGN_USER_ID</code> = UUID Supabase (ou stub persist +
+          utilizador stub). Modo <code className="text-xs bg-muted px-1 rounded">NEXUS_MARKETPLACE_SPY_MODE=stub</code> só para
+          testes.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button

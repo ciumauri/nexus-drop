@@ -8,10 +8,10 @@ from src.Application.Services.marketplace_spy.registry import (
     register_marketplace_spy_provider,
 )
 from src.Application.Services.marketplace_spy.service import run_marketplace_spy_tick
-from src.Application.Services.marketplace_spy.stub_providers import register_all_stub_providers
+from src.Application.Services.marketplace_spy.hybrid_providers import register_all_hybrid_providers
 
-# Stubs por defeito (dev); em produção podes registar implementações reais e ignorar estes.
-register_all_stub_providers()
+# HTTP real nos 4 canais BR por defeito; em testes define NEXUS_MARKETPLACE_SPY_MODE=stub.
+register_all_hybrid_providers()
 
 __all__ = [
     "register_marketplace_spy_provider",

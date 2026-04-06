@@ -11,6 +11,12 @@ def _clear_llm_env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _marketplace_spy_stub_mode(monkeypatch):
+    """Evita HTTP externo nos testes; providers usam stubs determinísticos."""
+    monkeypatch.setenv("NEXUS_MARKETPLACE_SPY_MODE", "stub")
+
+
+@pytest.fixture(autouse=True)
 def _runtime_settings_tests_ignore_db_table(monkeypatch):
     """Evita que linhas reais em `system_runtime_settings` anulem `monkeypatch.setenv` nos testes."""
     monkeypatch.setattr(

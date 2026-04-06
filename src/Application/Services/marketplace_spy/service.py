@@ -2,35 +2,67 @@
 Orquestrador multi-canal: percorre todos os `MarketplaceSpyProvider` habilitados.
 
 Novos marketplaces: implementar `MarketplaceSpyProvider`, `register_marketplace_spy_provider(...)`.
-Nenhuma alteração obrigatória neste ficheiro nem no task Celery.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any, Dict, List
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
-from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
+from src.Application.Services.mining_persist import try_persist_mined_product
 from src.Application.Services.marketplace_spy.registry import iter_enabled_marketplace_spies
 from src.Infrastructure.Config.runtime_settings import get_runtime_float, get_runtime_int
 
 logger = logging.getLogger(__name__)
 
 
-def _max_stub_persists_per_tick() -> int:
-    n = get_runtime_int("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK", 1)
-    return max(0, min(50, n))
+def _max_persists_per_tick() -> int:
+    n = get_runtime_int("NEXUS_MARKETPLACE_SPY_MAX_STUB_PERSISTS_PER_TICK", 24)
+    return max(0, min(200, n))
+
+
+def _merge_round_robin(by_pid: Dict[str, List[MarketplaceTrendCandidate]]) -> List[MarketplaceTrendCandidate]:
+    """Intercala canais para não saturar um só marketplace nas primeiras persistências."""
+    pids = sorted(by_pid.keys())
+    pools = {pid: list(cands) for pid, cands in by_pid.items()}
+    out: List[MarketplaceTrendCandidate] = []
+    safety = 5000
+    while safety > 0:
+        safety -= 1
+        moved = False
+        for pid in pids:
+            if pools.get(pid):
+                out.append(pools[pid].pop(0))
+                moved = True
+        if not moved:
+            break
+    return out
+
+
+def _persist_source_key(c: MarketplaceTrendCandidate) -> str:
+    meta = c.raw_metadata or {}
+    key = (
+        meta.get("meli_id")
+        or meta.get("asin")
+        or meta.get("itemid")
+        or meta.get("shopid")
+    )
+    base = f"spy_{c.channel_id}"
+    if key is not None:
+        return f"{base}:{key}"[:64]
+    url = (c.listing_url or "").encode()
+    return f"{base}_{hashlib.sha256(url).hexdigest()[:14]}"[:64]
 
 
 def run_marketplace_spy_tick() -> Dict[str, Any]:
     """
-    Worker único para “radar de demanda” em N marketplaces.
-
-    Retorno agregado para logs / futuro activity_log; persistência stub opcional (demo).
+    Radar de demanda em N marketplaces; persistência quando há utilizador alvo
+    (`NEXUS_MINING_ASSIGN_USER_ID` ou stub persist + UUID).
     """
     per_channel: Dict[str, Any] = {}
-    merged: List[MarketplaceTrendCandidate] = []
+    by_pid: Dict[str, List[MarketplaceTrendCandidate]] = {}
 
     for provider in iter_enabled_marketplace_spies():
         pid = provider.provider_id
@@ -39,24 +71,36 @@ def run_marketplace_spy_tick() -> Dict[str, Any]:
         except Exception as e:
             logger.exception("marketplace_spy: falha no provider %s", pid)
             per_channel[pid] = {"error": str(e)[:500], "display_name": provider.display_name}
+            by_pid[pid] = []
             continue
         per_channel[pid] = {
             "display_name": provider.display_name,
             "count": len(cands),
         }
-        merged.extend(cands)
+        by_pid[pid] = list(cands)
 
-    persist_cap = _max_stub_persists_per_tick()
+    merged = _merge_round_robin(by_pid)
+    persist_cap = _max_persists_per_tick()
+    brl_usd = get_runtime_float("NEXUS_MINING_BRL_USD_RATE", 0.185)
+    fallback_usd = get_runtime_float("NEXUS_SPY_STUB_COST_USD", 9.99)
+
     persisted = 0
     persist_results: List[Dict[str, Any]] = []
     for c in merged[:persist_cap] if persist_cap else []:
-        # Um produto demo por canal aceite (dedup separado por `source` em mining_stub_persist)
-        name = f"[spy:{c.channel_id}] {c.listing_title[:200]}"
-        pr = try_persist_stub_mined_product(
-            source=f"spy_stub_{c.channel_id}",
+        brl = c.price_listing
+        if brl is not None and float(brl) > 0 and c.currency_listing.upper() in ("BRL", "R$", "BRL "):
+            usd = float(brl) * brl_usd
+        elif brl is not None and float(brl) > 0:
+            usd = float(brl) * brl_usd
+        else:
+            usd = fallback_usd
+        ext_url = (c.listing_url or "").strip() or f"https://stub.nexus-drop.invalid/{c.channel_id}"
+        name = f"[{c.channel_id}] {c.listing_title[:200]}"
+        pr = try_persist_mined_product(
+            source=_persist_source_key(c),
             name=name,
-            external_url=c.listing_url or f"https://stub.nexus-drop.invalid/{c.channel_id}",
-            cost_usd=get_runtime_float("NEXUS_SPY_STUB_COST_USD", 9.99),
+            external_url=ext_url,
+            cost_usd=usd,
         )
         persist_results.append({"channel_id": c.channel_id, **pr})
         persisted += 1

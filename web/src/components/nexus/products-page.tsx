@@ -208,10 +208,10 @@ export function ProductsPage() {
                   separador Admin → <strong className="font-medium text-foreground">Inserir 3 produtos demo nesta conta</strong>.
                 </li>
                 <li>
-                  <strong className="font-medium text-foreground">Com workers:</strong> Celery + Redis; em runtime settings define{" "}
-                  <code className="rounded bg-muted px-1">NEXUS_MINING_STUB_PERSIST</code> e{" "}
-                  <code className="rounded bg-muted px-1">NEXUS_MINING_STUB_USER_ID</code>{" "}
-                  <em>igual</em> ao UUID abaixo; depois enfileira mineração.
+                  <strong className="font-medium text-foreground">Mineração real (4 marketplaces):</strong> Celery + Redis; em
+                  Admin define{" "}
+                  <code className="rounded bg-muted px-1">NEXUS_MINING_ASSIGN_USER_ID</code> igual ao UUID abaixo (ou stub
+                  persist + UUID). O radar corre <strong className="font-medium text-foreground">de hora em hora</strong> (Beat).
                 </li>
               </ol>
               {userId ? (
