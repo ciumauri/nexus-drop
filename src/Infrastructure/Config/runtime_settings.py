@@ -156,9 +156,9 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
     (
         "NEXUS_MARKETPLACE_SPY_MODE",
         "str",
-        "http",
-        "Modo spy: http ou stub",
-        "http = Mercado Livre, Shopee, Amazon BR e Magalu via rede; stub = dados fixos (CI).",
+        "playwright",
+        "Modo spy: playwright ou stub",
+        "playwright = ML, Shopee, Amazon BR e Magalu via Chromium; stub = dados fixos (CI).",
         "Mineração",
     ),
     (
@@ -230,7 +230,15 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "str",
         "celular",
         "Query textual Meli (se sem categoria)",
-        "Parâmetro q na API pública MLB.",
+        "Parâmetro q na API; também gera o slug da lista HTML em fallback.",
+        "Mineração",
+    ),
+    (
+        "NEXUS_SPY_MELI_LISTA_URL",
+        "str",
+        "",
+        "URL lista Mercado Livre (fallback)",
+        "Vazio = https://lista.mercadolivre.com.br/{slug da query}. Útil se a API devolver 403.",
         "Mineração",
     ),
     (

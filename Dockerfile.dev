@@ -20,6 +20,8 @@ COPY requirements.txt ./
 # Install core dependencies for faster build
 RUN pip install --no-cache-dir -r requirements.txt
 
+RUN playwright install --with-deps chromium
+
 # Copy application code
 COPY src/ ./src/
 COPY alembic/ ./alembic/

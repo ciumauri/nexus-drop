@@ -8,6 +8,7 @@ pydantic-settings==2.8.1
 alembic==1.12.1
 requests==2.32.3
 httpx==0.28.1
+playwright==1.49.1
 redis==5.0.1
 python-dotenv==1.0.0
 # Só Google Gemini + Groq (o pacote "pydantic-ai" completo instala dezenas de extras e deixa o build enorme).

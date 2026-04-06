@@ -10,7 +10,7 @@ from src.Application.Services.marketplace_spy.registry import (
 from src.Application.Services.marketplace_spy.service import run_marketplace_spy_tick
 from src.Application.Services.marketplace_spy.hybrid_providers import register_all_hybrid_providers
 
-# HTTP real nos 4 canais BR por defeito; em testes define NEXUS_MARKETPLACE_SPY_MODE=stub.
+# Playwright nos 4 canais BR por defeito; em testes define NEXUS_MARKETPLACE_SPY_MODE=stub.
 register_all_hybrid_providers()
 
 __all__ = [

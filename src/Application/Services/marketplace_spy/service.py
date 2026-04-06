@@ -12,6 +12,8 @@ from typing import Any, Dict, List
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.mining_persist import try_persist_mined_product
+from src.Application.Services.marketplace_spy.mode import marketplace_spy_mode_is_stub
+from src.Application.Services.marketplace_spy.playwright_spies import collect_all_channels_playwright
 from src.Application.Services.marketplace_spy.registry import iter_enabled_marketplace_spies
 from src.Infrastructure.Config.runtime_settings import get_runtime_float, get_runtime_int
 
@@ -64,20 +66,38 @@ def run_marketplace_spy_tick() -> Dict[str, Any]:
     per_channel: Dict[str, Any] = {}
     by_pid: Dict[str, List[MarketplaceTrendCandidate]] = {}
 
-    for provider in iter_enabled_marketplace_spies():
-        pid = provider.provider_id
+    providers = list(iter_enabled_marketplace_spies())
+
+    if marketplace_spy_mode_is_stub():
+        for provider in providers:
+            pid = provider.provider_id
+            try:
+                cands = provider.collect_candidates()
+            except Exception as e:
+                logger.exception("marketplace_spy: falha no provider %s", pid)
+                per_channel[pid] = {"error": str(e)[:500], "display_name": provider.display_name}
+                by_pid[pid] = []
+                continue
+            per_channel[pid] = {
+                "display_name": provider.display_name,
+                "count": len(cands),
+            }
+            by_pid[pid] = list(cands)
+    else:
+        ids = {p.provider_id for p in providers}
         try:
-            cands = provider.collect_candidates()
+            by_pw = collect_all_channels_playwright(ids)
         except Exception as e:
-            logger.exception("marketplace_spy: falha no provider %s", pid)
-            per_channel[pid] = {"error": str(e)[:500], "display_name": provider.display_name}
-            by_pid[pid] = []
-            continue
-        per_channel[pid] = {
-            "display_name": provider.display_name,
-            "count": len(cands),
-        }
-        by_pid[pid] = list(cands)
+            logger.exception("marketplace_spy: falha global Playwright (%s)", e)
+            by_pw = {pid: [] for pid in ids}
+        for provider in providers:
+            pid = provider.provider_id
+            cands = list(by_pw.get(pid, []))
+            per_channel[pid] = {
+                "display_name": provider.display_name,
+                "count": len(cands),
+            }
+            by_pid[pid] = cands
 
     merged = _merge_round_robin(by_pid)
     persist_cap = _max_persists_per_tick()
