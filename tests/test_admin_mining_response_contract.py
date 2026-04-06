@@ -162,7 +162,7 @@ def test_seed_demo_200_shape_when_service_succeeds(monkeypatch):
         return {
             "ok": True,
             "product_ids": [1, 2],
-            "opportunity_ids": [10, 20],
+            "opportunity_ids": [],
             "error": None,
         }
 
@@ -181,6 +181,7 @@ def test_seed_demo_200_shape_when_service_succeeds(monkeypatch):
     body = res.json()
     assert body["ok"] is True
     assert body["product_ids"] == [1, 2]
-    assert body["opportunity_ids"] == [10, 20]
+    assert body["opportunity_ids"] == []
     assert "Inseridos" in body["message"]
+    assert "vitrine" in body["message"].lower()
     assert "2" in body["message"]

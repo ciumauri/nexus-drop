@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.I,
+)
 
 from src.Infrastructure.Config.runtime_settings import (
     get_runtime_bool,
@@ -29,13 +35,35 @@ def _assign_user_id() -> Optional[str]:
     return uid or None
 
 
-def _resolve_persist_user_id() -> Optional[str]:
-    """Prioridade: conta alvo explícita (produção) → depois stub demo."""
-    a = _assign_user_id()
-    if a:
-        return a
+def _private_assign_only_mode() -> bool:
+    """Se true, grava minerados só em NEXUS_MINING_ASSIGN_USER_ID (legado). Por defeito: catálogo público."""
+    return get_runtime_bool("NEXUS_MINING_PRIVATE_ASSIGN_ONLY", default=False)
+
+
+def _looks_like_uuid(value: str) -> bool:
+    return bool(value and _UUID_RE.match(value.strip()))
+
+
+def _resolve_persist_user_id(*, requester_user_id: Optional[str] = None) -> Optional[str]:
+    """
+    Por defeito: **None** = produto na vitrine pública (`user_id` NULL), visível a todos os tenants.
+
+    Modo legado: `NEXUS_MINING_PRIVATE_ASSIGN_ONLY=true` + `NEXUS_MINING_ASSIGN_USER_ID` → grava nesse utilizador.
+    Testes CI: `NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID` → grava nesse UUID.
+    """
+    if _private_assign_only_mode():
+        a = _assign_user_id()
+        if a:
+            return a
     if _stub_persist_enabled():
-        return _stub_user_id()
+        u = _stub_user_id()
+        if u:
+            return u
+    if _private_assign_only_mode():
+        r = (requester_user_id or "").strip()
+        if r and _looks_like_uuid(r):
+            return r
+        return None
     return None
 
 
@@ -50,24 +78,26 @@ def try_persist_mined_product(
     name: str,
     external_url: str,
     cost_usd: float = 9.99,
+    requester_user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Insere produto + oportunidade se houver utilizador alvo (`NEXUS_MINING_ASSIGN_USER_ID`
-    ou stub persist + UUID). Deduplica por `external_url` (http) quando possível.
+    Insere linha em `products` (vitrine pública: `user_id` NULL) para todos os tenants verem e usarem em campanhas.
+
+    Com `NEXUS_MINING_PRIVATE_ASSIGN_ONLY=true`: grava na conta de `NEXUS_MINING_ASSIGN_USER_ID` ou do pedido (legado).
+    Com `NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID`: grava nesse UUID (testes / demo privada).
+    Deduplica por `external_url` (http) no mesmo âmbito (público vs tenant).
     """
-    user_id = _resolve_persist_user_id()
-    if not user_id:
-        if _stub_persist_enabled():
-            logger.warning(
-                "mining_persist: stub persist ativo mas falta NEXUS_MINING_STUB_USER_ID "
-                "(e sem NEXUS_MINING_ASSIGN_USER_ID)"
-            )
-            return {
-                "mining_persist": "skipped",
-                "stub_persist": "skipped",
-                "stub_persist_reason": "missing_user_id",
-            }
-        return {"mining_persist": "off", "stub_persist": "off"}
+    user_id = _resolve_persist_user_id(requester_user_id=requester_user_id)
+    if user_id is None and _stub_persist_enabled() and not _stub_user_id():
+        logger.warning(
+            "mining_persist: stub persist ativo mas falta NEXUS_MINING_STUB_USER_ID "
+            "(e sem modo legado ASSIGN)"
+        )
+        return {
+            "mining_persist": "skipped",
+            "stub_persist": "skipped",
+            "stub_persist_reason": "missing_user_id",
+        }
 
     from sqlalchemy import and_
 
@@ -79,12 +109,13 @@ def try_persist_mined_product(
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     try:
         db = SessionLocal()
+        uid_filter = Product.user_id == user_id if user_id is not None else Product.user_id.is_(None)
         if external_url and external_url.startswith("http"):
             exists = (
                 db.query(Product.id)
                 .filter(
                     and_(
-                        Product.user_id == user_id,
+                        uid_filter,
                         Product.external_url == external_url,
                         Product.created_at >= since,
                     )
@@ -96,7 +127,7 @@ def try_persist_mined_product(
                 db.query(Product.id)
                 .filter(
                     and_(
-                        Product.user_id == user_id,
+                        uid_filter,
                         Product.source == source,
                         Product.created_at >= since,
                     )
@@ -125,34 +156,40 @@ def try_persist_mined_product(
         )
         db.add(row)
         db.flush()
-        opp = Opportunity(
-            user_id=user_id,
-            product_id=row.id,
-            source=source[:64],
-            external_url=external_url,
-            name=name[:255],
-            cost_usd=float(cost_usd),
-            status="open",
-            mined_at=mined,
-        )
-        db.add(opp)
-        db.flush()
-        db.commit()
-        db.refresh(row)
-        db.refresh(opp)
-        logger.info(
-            "mining_persist: product_id=%s opportunity_id=%s source=%s user=%s…",
-            row.id,
-            opp.id,
-            source,
-            user_id[:8],
-        )
-        out = {
+        out: Dict[str, Any] = {
             "mining_persist": "inserted",
             "stub_persist": "inserted",
             "stub_product_id": row.id,
-            "stub_opportunity_id": opp.id,
         }
+        opp: Optional[Opportunity] = None
+        if user_id is not None:
+            opp = Opportunity(
+                user_id=user_id,
+                product_id=row.id,
+                source=source[:64],
+                external_url=external_url,
+                name=name[:255],
+                cost_usd=float(cost_usd),
+                status="open",
+                mined_at=mined,
+            )
+            db.add(opp)
+            db.flush()
+            out["stub_opportunity_id"] = opp.id
+            log_opp = opp.id
+        else:
+            log_opp = None
+        db.commit()
+        db.refresh(row)
+        if opp is not None:
+            db.refresh(opp)
+        logger.info(
+            "mining_persist: product_id=%s opportunity_id=%s source=%s user=%s",
+            row.id,
+            log_opp,
+            source,
+            (user_id[:8] + "…") if user_id else "public",
+        )
         return out
     except Exception as e:
         logger.warning("mining_persist: falha ao gravar: %s", e)
@@ -174,8 +211,13 @@ def try_persist_stub_mined_product(
     name: str,
     external_url: str,
     cost_usd: float = 9.99,
+    requester_user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Alias retrocompatível com o nome antigo."""
     return try_persist_mined_product(
-        source=source, name=name, external_url=external_url, cost_usd=cost_usd
+        source=source,
+        name=name,
+        external_url=external_url,
+        cost_usd=cost_usd,
+        requester_user_id=requester_user_id,
     )

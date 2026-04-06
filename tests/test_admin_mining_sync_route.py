@@ -24,11 +24,11 @@ def client_admin(monkeypatch):
     )
     monkeypatch.setattr(
         "src.Application.Services.marketplace_spy.service.run_marketplace_spy_tick",
-        lambda: {"status": "ok", "candidates_total": 3},
+        lambda requester_user_id=None: {"status": "ok", "candidates_total": 3},
     )
     monkeypatch.setattr(
         "src.Application.Services.aliexpress_mining_stub.run_aliexpress_mining_scan_stub",
-        lambda: {"status": "stub", "pipeline": "AM-2"},
+        lambda requester_user_id=None: {"status": "stub", "pipeline": "AM-2"},
     )
     from src.main import app
 

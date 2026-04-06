@@ -29,7 +29,7 @@ def client_admin(monkeypatch):
         return {
             "ok": True,
             "product_ids": [101, 102, 103],
-            "opportunity_ids": [201, 202, 203],
+            "opportunity_ids": [],
             "error": None,
         }
 
@@ -80,7 +80,7 @@ def test_seed_demo_ok(client_admin):
     body = res.json()
     assert body["ok"] is True
     assert body["product_ids"] == [101, 102, 103]
-    assert len(body["opportunity_ids"]) == 3
+    assert body["opportunity_ids"] == []
 
 
 def test_seed_demo_service_error(client_admin, monkeypatch):

@@ -58,10 +58,11 @@ def _persist_source_key(c: MarketplaceTrendCandidate) -> str:
     return f"{base}_{hashlib.sha256(url).hexdigest()[:14]}"[:64]
 
 
-def run_marketplace_spy_tick() -> Dict[str, Any]:
+def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, Any]:
     """
-    Radar de demanda em N marketplaces; persistência quando há utilizador alvo
-    (`NEXUS_MINING_ASSIGN_USER_ID` ou stub persist + UUID).
+    Radar de demanda em N marketplaces; persistência na vitrine pública (produtos sem `user_id`),
+    salvo modo legado (`NEXUS_MINING_PRIVATE_ASSIGN_ONLY` + ASSIGN ou `requester_user_id` no execute-sync)
+    ou stub persist em testes.
     """
     per_channel: Dict[str, Any] = {}
     by_pid: Dict[str, List[MarketplaceTrendCandidate]] = {}
@@ -121,6 +122,7 @@ def run_marketplace_spy_tick() -> Dict[str, Any]:
             name=name,
             external_url=ext_url,
             cost_usd=usd,
+            requester_user_id=requester_user_id,
         )
         persist_results.append({"channel_id": c.channel_id, **pr})
         persisted += 1

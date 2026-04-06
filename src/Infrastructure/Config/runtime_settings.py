@@ -149,8 +149,16 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "NEXUS_MINING_ASSIGN_USER_ID",
         "str",
         "",
-        "UUID alvo para gravar mineração real (HTTP)",
-        "Quando preenchido, os 4 canais persistem produtos nesta conta (sem precisar de stub persist).",
+        "UUID alvo (modo legado)",
+        "Só usado quando «Mineração só num tenant» está ligado; por defeito a vitrine é pública.",
+        "Mineração",
+    ),
+    (
+        "NEXUS_MINING_PRIVATE_ASSIGN_ONLY",
+        "bool",
+        False,
+        "Mineração só num tenant (legado)",
+        "Se ligado, grava minerados em ASSIGN (ou UUID do pedido execute-sync); senão, vitrine pública.",
         "Mineração",
     ),
     (

@@ -1,4 +1,4 @@
-"""Produtos minerados de demonstração gravados diretamente na conta (admin), sem flags de stub."""
+"""Produtos minerados de demonstração na vitrine pública (`user_id` NULL), sem flags de stub."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ _DEMO_LINES: List[tuple[str, str, float]] = [
 
 def run_admin_seed_demo_mined(user_id: str, count: int) -> Dict[str, Any]:
     """
-    Insere `count` linhas em `products` (com `source` + `mined_at`) e `opportunities`.
-    Não usa NEXUS_MINING_STUB_* — só para utilizador já autenticado como admin (camada API).
+    Insere `count` linhas em `products` (com `source` + `mined_at`, `user_id` NULL — vitrine pública).
+    Não usa NEXUS_MINING_STUB_* — só admin na API; `user_id` do argumento serve para auditoria no log.
     """
     uid = (user_id or "").strip()
     if not uid:
@@ -30,7 +30,7 @@ def run_admin_seed_demo_mined(user_id: str, count: int) -> Dict[str, Any]:
     n = max(1, min(5, int(count)))
 
     from src.Infrastructure.Persistence.database import SessionLocal
-    from src.Infrastructure.Persistence.models import Opportunity, Product
+    from src.Infrastructure.Persistence.models import Product
 
     db = SessionLocal()
     product_ids: List[int] = []
@@ -42,7 +42,7 @@ def run_admin_seed_demo_mined(user_id: str, count: int) -> Dict[str, Any]:
             suffix = uuid4().hex[:8]
             source = f"admin_seed_{suffix}"
             row = Product(
-                user_id=uid,
+                user_id=None,
                 name=title[:255],
                 cost_usd=float(cost),
                 aliexpress_url=None,
@@ -55,21 +55,12 @@ def run_admin_seed_demo_mined(user_id: str, count: int) -> Dict[str, Any]:
             db.add(row)
             db.flush()
             product_ids.append(row.id)
-            opp = Opportunity(
-                user_id=uid,
-                product_id=row.id,
-                source=source[:64],
-                external_url=url,
-                name=title[:255],
-                cost_usd=float(cost),
-                status="open",
-                mined_at=now,
-            )
-            db.add(opp)
-            db.flush()
-            opportunity_ids.append(opp.id)
         db.commit()
-        logger.info("mining_admin_seed: user=%s… inserted %s products", uid[:8], len(product_ids))
+        logger.info(
+            "mining_admin_seed: triggered_by=%s… inserted %s public products",
+            uid[:8],
+            len(product_ids),
+        )
         return {
             "ok": True,
             "product_ids": product_ids,

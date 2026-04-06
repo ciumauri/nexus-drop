@@ -1184,13 +1184,13 @@ def tenant_admin_mining_execute_sync(
         if get_runtime_bool("NEXUS_MINING_SHOPEE_DISABLED", default=False):
             spy_out = {"skipped": True, "reason": "NEXUS_MINING_SHOPEE_DISABLED"}
         else:
-            spy_out = run_marketplace_spy_tick()
+            spy_out = run_marketplace_spy_tick(requester_user_id=uid)
 
     if "aliexpress" in jobs:
         if get_runtime_bool("NEXUS_MINING_ALIEXPRESS_DISABLED", default=False):
             ali_out = {"skipped": True, "reason": "NEXUS_MINING_ALIEXPRESS_DISABLED"}
         else:
-            ali_out = run_aliexpress_mining_scan_stub()
+            ali_out = run_aliexpress_mining_scan_stub(requester_user_id=uid)
 
     return AdminMiningSyncResponse(
         ok=True,
@@ -1207,7 +1207,7 @@ def tenant_admin_mining_seed_demo(
     authorization: Annotated[Optional[str], Header()] = None,
     user_id: Optional[str] = None,
 ):
-    """Grava produtos com `source` na conta do admin — útil quando o worker/stub ainda não corre."""
+    """Grava produtos com `source` na vitrine pública (`user_id` NULL) — útil quando o worker/stub ainda não corre."""
     from src.Application.Services.mining_admin_seed import run_admin_seed_demo_mined
     from src.Infrastructure.Auth.platform_admin import is_platform_admin
     from src.Infrastructure.Persistence.database import SessionLocal
@@ -1228,7 +1228,7 @@ def tenant_admin_mining_seed_demo(
         ok=True,
         product_ids=out["product_ids"],
         opportunity_ids=out["opportunity_ids"],
-        message=f"Inseridos {n} produtos na tua conta. Abre /produtos (vitrine mineração) para veres.",
+        message=f"Inseridos {n} produtos na vitrine pública de mineração. Abre /produtos para veres.",
     )
 
 
@@ -1889,10 +1889,10 @@ def list_products(
     manual_only: bool = False,
     shortlist_only: bool = False,
 ):
-    """Lista produtos do utilizador.
+    """Lista produtos: os teus manuais + vitrine pública minerada (`user_id` NULL com `source`).
 
-    Filtros mutuamente exclusivos (no máximo um): ``mined_only`` (catálogo da mineração),
-    ``manual_only`` (sem `source`), ``shortlist_only`` (Meus produtos / favoritos).
+    Filtros mutuamente exclusivos (no máximo um): ``mined_only`` (só vitrine pública minerada),
+    ``manual_only`` (só os teus sem `source`), ``shortlist_only`` (Meus produtos / favoritos).
     """
     from src.Infrastructure.Persistence.database import SessionLocal
     from src.Infrastructure.Persistence.repositories import ProductRepository
@@ -1998,6 +1998,11 @@ def patch_product_shortlist(
             raise HTTPException(status_code=404, detail="Produto não encontrado.")
         if p.user_id and uid and p.user_id != uid:
             raise HTTPException(status_code=403, detail="Produto não pertence ao utilizador.")
+        if not p.user_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Produtos da vitrine pública não suportam atalhos por utilizador.",
+            )
         ts = datetime.now(timezone.utc) if body.in_shortlist else None
         pr.update(product_id, {"seller_shortlist_at": ts})
         p2 = pr.get_by_id(product_id)

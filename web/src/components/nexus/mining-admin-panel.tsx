@@ -115,9 +115,13 @@ export function MiningAdminPanel({ userId }: Props) {
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
         Radar <strong className="font-medium text-foreground">AM-3</strong> (ML, Shopee BR, Amazon BR, Magalu) e stub{" "}
-        <strong className="font-medium text-foreground">AM-2</strong> (AliExpress). Agenda automática: AM-3 de hora em hora
-        (min. 10 UTC), AM-2 1×/dia. Ajusta{" "}
-        <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_ASSIGN_USER_ID</code>, queries e limites no separador{" "}
+        <strong className="font-medium text-foreground">AM-2</strong> (AliExpress).{" "}
+        <strong className="font-medium text-foreground">Executar agora</strong> alimenta a{" "}
+        <span className="font-medium text-foreground">vitrine pública</span> de produtos minerados (todos os utilizadores veem a
+        mesma lista e criam campanhas a partir dela). Modo legado num só tenant:{" "}
+        <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_PRIVATE_ASSIGN_ONLY</code> +{" "}
+        <code className="text-xs bg-muted px-1 rounded">NEXUS_MINING_ASSIGN_USER_ID</code>. Beat: AM-3 hora a hora (min. 10 UTC),
+        AM-2 1×/dia — ajustes em{" "}
         <strong className="font-medium text-foreground">Configuração</strong> (categoria Mineração).
       </p>
       {error ? <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p> : null}
@@ -202,7 +206,7 @@ export function MiningAdminPanel({ userId }: Props) {
         <div className="border-t border-border pt-3 space-y-2">
           <p className="text-xs text-muted-foreground">
             <strong className="font-medium text-foreground">Demo rápida:</strong> insere 3 produtos com{" "}
-            <code className="text-xs bg-muted px-1 rounded">source</code> na tua conta (vê em{" "}
+            <code className="text-xs bg-muted px-1 rounded">source</code> na vitrine pública (vê em{" "}
             <code className="text-xs bg-muted px-1 rounded">/produtos</code>).
           </p>
           <Button
@@ -212,7 +216,7 @@ export function MiningAdminPanel({ userId }: Props) {
             disabled={seedDemoBusy || miningBusy || syncBusy}
             onClick={() => void seedDemoProducts()}
           >
-            Inserir 3 produtos demo nesta conta
+            Inserir 3 produtos demo (vitrine pública)
           </Button>
           {seedDemoBusy ? <p className="text-xs text-muted-foreground">A gravar…</p> : null}
           {seedDemoFeedback ? (

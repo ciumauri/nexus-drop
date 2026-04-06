@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, nullslast
+from sqlalchemy import and_, desc, nullslast, or_
 from typing import List, Optional, Dict, Any, Tuple
 from .models import Product, Campaign, Publication, ExchangeRate
 from datetime import datetime, timedelta
@@ -32,18 +32,36 @@ class ProductRepository:
         shortlist_only: bool = False,
     ) -> List[Product]:
         q = self.db.query(Product)
-        if user_id:
-            q = q.filter(Product.user_id == user_id)
         if shortlist_only:
-            q = q.filter(Product.seller_shortlist_at.isnot(None))
+            if not user_id:
+                return []
+            q = q.filter(
+                Product.user_id == user_id,
+                Product.seller_shortlist_at.isnot(None),
+            )
             q = q.order_by(desc(Product.seller_shortlist_at))
         elif mined_only:
-            q = q.filter(Product.source.isnot(None))
+            # Catálogo minerado partilhado (sem dono de tenant)
+            q = q.filter(Product.user_id.is_(None), Product.source.isnot(None))
             q = q.order_by(nullslast(desc(Product.mined_at)), desc(Product.created_at))
         elif manual_only:
-            q = q.filter(Product.source.is_(None))
+            if not user_id:
+                return []
+            q = q.filter(Product.user_id == user_id, Product.source.is_(None))
             q = q.order_by(Product.created_at.desc())
         else:
+            if user_id:
+                q = q.filter(
+                    or_(
+                        Product.user_id == user_id,
+                        and_(Product.user_id.is_(None), Product.source.isnot(None)),
+                    )
+                )
+            else:
+                q = q.filter(
+                    Product.user_id.is_(None),
+                    Product.source.isnot(None),
+                )
             q = q.order_by(Product.created_at.desc())
         return q.offset(skip).limit(limit).all()
     

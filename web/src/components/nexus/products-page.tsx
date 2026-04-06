@@ -197,7 +197,11 @@ export function ProductsPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="space-y-3 text-sm text-muted-foreground">
-              <p>Ainda não há produtos <strong className="font-medium text-foreground">minerados</strong> para o teu utilizador (só entram linhas com <code className="text-xs bg-muted px-1 rounded">source</code> na base).</p>
+              <p>
+                Ainda não há entradas na <strong className="font-medium text-foreground">vitrine pública</strong> de mineração
+                (produtos com <code className="text-xs bg-muted px-1 rounded">source</code> e sem dono de tenant) nem produtos
+                manuais teus.
+              </p>
               <ol className="list-decimal space-y-1.5 pl-5 text-xs">
                 <li>
                   <strong className="font-medium text-foreground">Atalho (admin):</strong>{" "}
@@ -205,29 +209,16 @@ export function ProductsPage() {
                     Definições
                   </Link>
                   {" → "}
-                  separador Admin → <strong className="font-medium text-foreground">Inserir 3 produtos demo nesta conta</strong>.
+                  Admin → <strong className="font-medium text-foreground">Inserir 3 produtos demo</strong> (vitrine partilhada).
                 </li>
                 <li>
-                  <strong className="font-medium text-foreground">Mineração real (4 marketplaces):</strong> Celery + Redis; em
-                  Admin define{" "}
-                  <code className="rounded bg-muted px-1">NEXUS_MINING_ASSIGN_USER_ID</code> igual ao UUID abaixo (ou stub
-                  persist + UUID). O radar corre <strong className="font-medium text-foreground">de hora em hora</strong> (Beat).
+                  <strong className="font-medium text-foreground">Mineração real (4 marketplaces):</strong> Celery + Redis; o
+                  radar grava na vitrine pública. Corre <strong className="font-medium text-foreground">de hora em hora</strong>{" "}
+                  (Beat). Modo legado num só tenant:{" "}
+                  <code className="rounded bg-muted px-1">NEXUS_MINING_PRIVATE_ASSIGN_ONLY</code> +{" "}
+                  <code className="rounded bg-muted px-1">NEXUS_MINING_ASSIGN_USER_ID</code>.
                 </li>
               </ol>
-              {userId ? (
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3 rounded-md border border-border bg-muted/40 p-3 text-xs">
-                  <span className="font-mono break-all text-foreground">{userId}</span>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => void navigator.clipboard.writeText(userId)}
-                  >
-                    Copiar UUID
-                  </Button>
-                </div>
-              ) : null}
             </div>
           ) : (
             <div className="grid gap-3">

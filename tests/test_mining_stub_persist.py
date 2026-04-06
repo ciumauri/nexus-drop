@@ -2,15 +2,55 @@ from unittest.mock import patch
 
 import pytest
 
+from src.Application.Services.mining_persist import try_persist_mined_product
 from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
 
 
-def test_persist_off_by_default(monkeypatch: pytest.MonkeyPatch):
+def test_persist_public_pool_by_default(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("NEXUS_MINING_STUB_PERSIST", raising=False)
-    out = try_persist_stub_mined_product(
-        source="x", name="n", external_url="https://e"
-    )
-    assert out["stub_persist"] == "off"
+    monkeypatch.delenv("NEXUS_MINING_PRIVATE_ASSIGN_ONLY", raising=False)
+
+    class FakeSession:
+        def __init__(self):
+            self.products: list = []
+
+        def query(self, model):
+            return self
+
+        def filter(self, *a, **kw):
+            return self
+
+        def first(self):
+            return None
+
+        def add(self, obj):
+            self.products.append(obj)
+
+        def flush(self):
+            for i, o in enumerate(self.products):
+                if getattr(o, "id", None) is None:
+                    o.id = 801 + i
+
+        def commit(self):
+            pass
+
+        def refresh(self, obj):
+            pass
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    fake = FakeSession()
+    with patch("src.Infrastructure.Persistence.database.SessionLocal", return_value=fake):
+        out = try_persist_stub_mined_product(
+            source="x", name="n", external_url="https://e"
+        )
+    assert out["stub_persist"] == "inserted"
+    assert fake.products[0].user_id is None
+    assert "stub_opportunity_id" not in out
 
 
 def test_persist_skips_without_user_id(monkeypatch: pytest.MonkeyPatch):
@@ -114,3 +154,54 @@ def test_persist_dedup_when_recent_exists(monkeypatch: pytest.MonkeyPatch):
         )
     assert out["stub_persist"] == "skipped"
     assert out["stub_persist_reason"] == "dedup_window"
+
+
+def test_persist_public_pool_ignores_requester_uuid(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("NEXUS_MINING_ASSIGN_USER_ID", raising=False)
+    monkeypatch.delenv("NEXUS_MINING_STUB_PERSIST", raising=False)
+    monkeypatch.delenv("NEXUS_MINING_PRIVATE_ASSIGN_ONLY", raising=False)
+    uid = "aaaaaaaa-bbbb-4ccc-dddd-eeeeeeeeeeee"
+
+    class FakeSession:
+        def __init__(self):
+            self.products: list = []
+
+        def query(self, model):
+            return self
+
+        def filter(self, *a, **kw):
+            return self
+
+        def first(self):
+            return None
+
+        def add(self, obj):
+            self.products.append(obj)
+
+        def flush(self):
+            for i, o in enumerate(self.products):
+                if getattr(o, "id", None) is None:
+                    o.id = 701 + i
+
+        def commit(self):
+            pass
+
+        def refresh(self, obj):
+            pass
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    fake = FakeSession()
+    with patch("src.Infrastructure.Persistence.database.SessionLocal", return_value=fake):
+        out = try_persist_mined_product(
+            source="spy_test",
+            name="n",
+            external_url="https://example.com/p",
+            requester_user_id=uid,
+        )
+    assert out["mining_persist"] == "inserted"
+    assert fake.products[0].user_id is None
