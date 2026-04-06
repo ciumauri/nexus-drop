@@ -1,4 +1,4 @@
-.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-stress test-integration test-mining-live ci logs health
+.PHONY: help dev dev-down dev-tools dev-worker worker-local prod build clean test test-local test-bulk test-stress test-integration test-mining-live force-mining-tick ci logs health
 
 # Default target
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  test-bulk  - Limites bulk / fila (BP-5, pytest local)"
 	@echo "  test-integration - Redis + idempotência + /health (carrega .env se existir)"
 	@echo "  test-mining-live - HTTP real: mineração admin (NEXUS_LIVE_*; API tem de estar a correr)"
+	@echo "  force-mining-tick - Um tick AM-3 local (python; --playwright força browser mesmo com stub na DB)"
 	@echo "  lint       - Run code linting"
 	@echo "  format     - Format code with black"
 	@echo ""
@@ -99,6 +100,10 @@ test-mining-live:
 	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; \
 	  export NEXUS_LIVE_MINT_JWT=$${NEXUS_LIVE_MINT_JWT:-1}; \
 	  python3 scripts/test_mining_live.py'
+
+force-mining-tick:
+	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; \
+	  python3 scripts/force_mining_tick.py --playwright'
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."
