@@ -208,11 +208,71 @@ def parse_amazon_search_asin_html(html: str, *, limit: int) -> List[MarketplaceT
     ]
 
 
-def parse_shopee_search_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
-    """Extrai pares shopid/itemid de URLs típicas na página de resultados."""
+def candidates_from_shopee_search_items_json(data: Dict[str, Any], lim: int) -> List[MarketplaceTrendCandidate]:
+    """Parse do JSON `search_items` (API v4) — mesmo formato que o browser obtém em XHR."""
+    items = data.get("items")
+    if items is None:
+        items = (data.get("data") or {}).get("items") or []
+    if not isinstance(items, list):
+        return []
+    out: List[MarketplaceTrendCandidate] = []
+    for row in items[:lim]:
+        if not isinstance(row, dict):
+            continue
+        basic = row.get("item_basic") or row
+        iid = basic.get("itemid") or basic.get("item_id")
+        sid = basic.get("shopid") or basic.get("shop_id")
+        name = (basic.get("name") or "").strip() or "Shopee item"
+        raw_price = basic.get("price") or basic.get("price_min")
+        sold = basic.get("sold") or basic.get("historical_sold")
+        try:
+            pl = float(raw_price) / 100_000.0 if raw_price is not None else None
+        except (TypeError, ValueError):
+            pl = None
+        try:
+            isold = int(sold) if sold is not None else None
+        except (TypeError, ValueError):
+            isold = None
+        if not sid or not iid:
+            continue
+        url = f"https://shopee.com.br/product/{sid}/{iid}"
+        meta: Dict[str, Any] = {"itemid": iid, "shopid": sid}
+        out.append(
+            MarketplaceTrendCandidate(
+                channel_id="shopee_br",
+                listing_title=name[:500],
+                listing_url=url,
+                indicative_sold_30d=isold,
+                price_listing=pl,
+                currency_listing="BRL",
+                is_trending=True,
+                raw_metadata=meta,
+            )
+        )
+    return out
+
+
+def _normalize_shopee_html_blob(html: str) -> str:
+    """Expande escapes frequentes em JSON/HTML embutido da Shopee."""
+    t = html
+    for a, b in (("\\u002f", "/"), ("\\/", "/"), ("\\u002e", "."), ("&amp;", "&")):
+        t = t.replace(a, b)
+    return t
+
+
+def candidates_from_shopee_hrefs(hrefs: List[str], *, limit: int) -> List[MarketplaceTrendCandidate]:
+    """Extrai shopid/itemid de hrefs absolutos (lista da DOM ou regex no HTML)."""
     seen: set[tuple[str, str]] = set()
     out: List[MarketplaceTrendCandidate] = []
-    for m in re.finditer(r"shopee\.com\.br/(?:[\w-]+)-i\.(\d+)\.(\d+)", html):
+    pat_i = re.compile(r"-i\.(\d+)\.(\d+)", re.I)
+    pat_prod = re.compile(r"shopee\.com\.br/(?:[^/]+/)?product/(\d+)/(\d+)", re.I)
+    for raw in hrefs:
+        h = unquote((raw or "").strip())
+        if not h:
+            continue
+        m = pat_i.search(h) or pat_prod.search(h)
+        if not m:
+            continue
         shopid, itemid = m.group(1), m.group(2)
         key = (shopid, itemid)
         if key in seen:
@@ -228,31 +288,64 @@ def parse_shopee_search_html(html: str, *, limit: int) -> List[MarketplaceTrendC
                 price_listing=None,
                 currency_listing="BRL",
                 is_trending=True,
-                raw_metadata={"itemid": int(itemid) if itemid.isdigit() else itemid, "shopid": int(shopid) if shopid.isdigit() else shopid},
-            )
-        )
-        if len(out) >= limit:
-            return out
-    for m in re.finditer(r'"itemid"\s*:\s*(\d+)[^{}]{0,400}?"shopid"\s*:\s*(\d+)', html):
-        itemid, shopid = m.group(1), m.group(2)
-        key = (shopid, itemid)
-        if key in seen:
-            continue
-        seen.add(key)
-        url = f"https://shopee.com.br/product/{shopid}/{itemid}"
-        out.append(
-            MarketplaceTrendCandidate(
-                channel_id="shopee_br",
-                listing_title=f"Shopee {itemid}"[:500],
-                listing_url=url,
-                price_listing=None,
-                currency_listing="BRL",
-                is_trending=True,
-                raw_metadata={"itemid": int(itemid), "shopid": int(shopid)},
+                raw_metadata={
+                    "itemid": int(itemid) if itemid.isdigit() else itemid,
+                    "shopid": int(shopid) if shopid.isdigit() else shopid,
+                },
             )
         )
         if len(out) >= limit:
             break
+    return out
+
+
+def parse_shopee_search_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
+    """Extrai pares shopid/itemid do HTML/JSON de resultados Shopee BR."""
+    t = _normalize_shopee_html_blob(html)
+    hrefs = list(dict.fromkeys(re.findall(r"https://shopee\.com\.br/[^\s\"'<>)\]]+", t)))
+    out = candidates_from_shopee_hrefs(hrefs, limit=limit)
+    if len(out) >= limit:
+        return out
+
+    seen = {(str(c.raw_metadata.get("shopid")), str(c.raw_metadata.get("itemid"))) for c in out}
+
+    def _add(shopid: str, itemid: str) -> None:
+        nonlocal out
+        key = (shopid, itemid)
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(
+            MarketplaceTrendCandidate(
+                channel_id="shopee_br",
+                listing_title=f"Shopee {itemid}"[:500],
+                listing_url=f"https://shopee.com.br/product/{shopid}/{itemid}",
+                price_listing=None,
+                currency_listing="BRL",
+                is_trending=True,
+                raw_metadata={"itemid": int(itemid) if itemid.isdigit() else itemid, "shopid": int(shopid) if shopid.isdigit() else shopid},
+            )
+        )
+
+    for m in re.finditer(r"shopee\.com\.br/(?:[\w%-]+)-i\.(\d+)\.(\d+)", t, re.I):
+        _add(m.group(1), m.group(2))
+        if len(out) >= limit:
+            return out[:limit]
+
+    for m in re.finditer(r'"itemid"\s*:\s*(\d+).*?"shopid"\s*:\s*(\d+)', t, re.DOTALL):
+        _add(m.group(2), m.group(1))
+        if len(out) >= limit:
+            return out[:limit]
+    for m in re.finditer(r'"shopid"\s*:\s*(\d+).*?"itemid"\s*:\s*(\d+)', t, re.DOTALL):
+        _add(m.group(1), m.group(2))
+        if len(out) >= limit:
+            return out[:limit]
+
+    for m in re.finditer(r"-i\.(\d+)\.(\d+)", t):
+        _add(m.group(1), m.group(2))
+        if len(out) >= limit:
+            return out[:limit]
+
     return out[:limit]
 
 

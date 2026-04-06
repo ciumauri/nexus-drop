@@ -8,16 +8,20 @@ Pré-requisitos
 2. `DATABASE_URL` na API aponta para o teu Supabase; o UUID que usas tem
    `profiles.is_platform_admin = true` (ver docs/SAAS.md).
 3. Modo **dev** (sem JWT obrigatório): define `NEXUS_LIVE_USER_ID` com esse UUID.
-   Modo **JWT**: define `NEXUS_LIVE_BEARER` com o access token Supabase.
+   Modo **JWT**: `NEXUS_LIVE_BEARER` **ou** `NEXUS_LIVE_MINT_JWT=1` (gera HS256 com
+   `SUPABASE_JWT_SECRET` + primeiro `profiles.is_platform_admin`, precisa `DATABASE_URL`).
 
 Variáveis de ambiente
 ---------------------
-  NEXUS_LIVE_API_URL   Base URL (defeito: http://127.0.0.1:8000)
-  NEXUS_LIVE_USER_ID   UUID admin (obrigatório se não houver Bearer)
-  NEXUS_LIVE_BEARER    Token opcional se a API exige Authorization
+  NEXUS_LIVE_API_URL   Base URL (defeito: http://127.0.0.1:9000 — compose dev)
+  NEXUS_LIVE_USER_ID   UUID admin (obrigatório se não houver Bearer nem mint)
+  NEXUS_LIVE_BEARER    Access token Supabase se a API exige Authorization
+  NEXUS_LIVE_MINT_JWT  `1` / `true` — emite JWT de teste (só ambiente seguro)
 
 Exemplos
 --------
+  NEXUS_LIVE_MINT_JWT=1 python scripts/test_mining_live.py
+
   export NEXUS_LIVE_USER_ID='xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'
   python scripts/test_mining_live.py
 
@@ -133,6 +137,48 @@ def _validate_aliexpress(ali: Dict[str, Any]) -> List[str]:
     return errs
 
 
+def _mint_jwt_for_platform_admin() -> str:
+    """HS256 compatível com `decode_supabase_user_id` (aud=authenticated)."""
+    import time
+
+    import jwt
+    from sqlalchemy import create_engine, text
+
+    db_url = (os.getenv("DATABASE_URL") or "").strip()
+    secret = (os.getenv("SUPABASE_JWT_SECRET") or "").strip()
+    if not db_url or not secret:
+        print(
+            "Mint JWT: define DATABASE_URL e SUPABASE_JWT_SECRET (mesmo .env que a API).",
+            file=sys.stderr,
+        )
+        raise SystemExit(3)
+    eng = create_engine(db_url)
+    with eng.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT id::text FROM public.profiles "
+                "WHERE COALESCE(is_platform_admin, false) = true LIMIT 1"
+            )
+        ).fetchone()
+    if not row:
+        print("Mint JWT: nenhuma linha com is_platform_admin=true em public.profiles.", file=sys.stderr)
+        raise SystemExit(3)
+    uid = row[0]
+    token = jwt.encode(
+        {
+            "sub": uid,
+            "aud": "authenticated",
+            "exp": int(time.time()) + 7200,
+            "role": "authenticated",
+        },
+        secret,
+        algorithm="HS256",
+    )
+    if isinstance(token, bytes):
+        return token.decode("ascii")
+    return str(token)
+
+
 def _validate_run(body: Dict[str, Any]) -> List[str]:
     errs: List[str] = []
     if not body.get("ok"):
@@ -150,9 +196,17 @@ def _validate_run(body: Dict[str, Any]) -> List[str]:
 def main() -> int:
     _load_dotenv()
     p = argparse.ArgumentParser(description="Teste HTTP real: rotas admin de mineração")
-    p.add_argument("--url", default=os.getenv("NEXUS_LIVE_API_URL", "http://127.0.0.1:8000").rstrip("/"))
+    p.add_argument(
+        "--url",
+        default=os.getenv("NEXUS_LIVE_API_URL", "http://127.0.0.1:9000").rstrip("/"),
+    )
     p.add_argument("--user-id", default=os.getenv("NEXUS_LIVE_USER_ID", "").strip() or None)
     p.add_argument("--bearer", default=os.getenv("NEXUS_LIVE_BEARER", "").strip() or None)
+    p.add_argument(
+        "--mint-jwt",
+        action="store_true",
+        help="Gera Bearer HS256 (admin em profiles); ou env NEXUS_LIVE_MINT_JWT=1",
+    )
     p.add_argument("--timeout", type=float, default=float(os.getenv("NEXUS_LIVE_TIMEOUT_SEC", "360")))
     p.add_argument("--spy-only", action="store_true", help="Só AM-3 (execute-sync)")
     p.add_argument("--ali-only", action="store_true", help="Só AM-2 (execute-sync)")
@@ -168,8 +222,21 @@ def main() -> int:
         return 3
 
     base = args.url
-    headers = _auth_headers(args.bearer)
-    params_base = _auth_params(args.user_id, args.bearer)
+    want_mint = args.mint_jwt or os.getenv("NEXUS_LIVE_MINT_JWT", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    bearer = args.bearer
+    if want_mint:
+        if bearer:
+            print("Aviso: mint substitui NEXUS_LIVE_BEARER / --bearer.", file=sys.stderr)
+        bearer = _mint_jwt_for_platform_admin()
+        print("  Bearer: JWT emitido localmente (sub = platform admin em profiles).")
+
+    headers = _auth_headers(bearer)
+    params_base = _auth_params(args.user_id, bearer)
     timeout = (30.0, args.timeout)
 
     print(f"→ GET {base}/health")

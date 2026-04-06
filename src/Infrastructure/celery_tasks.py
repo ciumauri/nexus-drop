@@ -186,7 +186,7 @@ def mining_shopee_tick() -> Dict[str, Any]:
 
 @celery_app.task(name="nexus.mining_marketplace_spy_tick")
 def mining_marketplace_spy_tick() -> Dict[str, Any]:
-    """Alias explícito do mesmo orquestrador multi-canal."""
+    """AM-3 explícito: mesmo orquestrador que o beat `nexus.mining_shopee_tick`."""
     if get_runtime_bool("NEXUS_MINING_SHOPEE_DISABLED", default=False):
         return {
             "ok": True,
@@ -194,7 +194,9 @@ def mining_marketplace_spy_tick() -> Dict[str, Any]:
             "skipped": True,
             "reason": "disabled",
         }
-    return run_shopee_mining_scan_stub()
+    from src.Application.Services.marketplace_spy.service import run_marketplace_spy_tick
+
+    return run_marketplace_spy_tick()
 
 
 @celery_app.task(name="nexus.sh_quote_refresh_tick")

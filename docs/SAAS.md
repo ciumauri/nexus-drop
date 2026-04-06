@@ -100,7 +100,9 @@ SELECT id, email, is_platform_admin FROM public.profiles WHERE is_platform_admin
 
 Depois de iniciares sessão com esse utilizador, em **`/settings`** aparece o separador **Administração do sistema**, onde podes editar toggles e limiares operacionais (`NEXUS_*` gravados em `system_runtime_settings`). A página usa **`GET /tenant/admin/session`** (admin + lista de settings num só pedido, em paralelo com integrações) para reduzir latência. **Segredos** (chaves API, URLs de infra) continuam no `.env`; vê [`.env.example`](../.env.example) na raiz.
 
-Para **validar a API em execução** (HTTP real, `execute-sync` com os dados que o servidor devolve, incluindo Playwright quando `NEXUS_MARKETPLACE_SPY_MODE=playwright`): com a API de pé, define `NEXUS_LIVE_USER_ID` (o mesmo UUID admin) e corre **`make test-mining-live`** ou `python scripts/test_mining_live.py` (opções e JWT em `.env.example`).
+Para **validar a API em execução** (HTTP real, `execute-sync` com os dados que o servidor devolve, incluindo Playwright quando `NEXUS_MARKETPLACE_SPY_MODE=playwright`): com a API de pé, corre **`make test-mining-live`** (por defeito gera JWT com `NEXUS_LIVE_MINT_JWT=1` a partir de `DATABASE_URL` + `SUPABASE_JWT_SECRET` + admin em `profiles`) ou vê `python scripts/test_mining_live.py --help` e `.env.example`.
+
+**Checklist “tudo a funcionar” (mineração):** (1) `alembic upgrade head` e `profiles.is_platform_admin` para a tua conta; (2) imagem Docker com Chromium (`playwright install` já no Dockerfile); (3) `NEXUS_MARKETPLACE_SPY_MODE=playwright` na UI admin ou env; (4) **Shopee** costuma devolver **0 candidatos** a partir de IP de datacenter — nesse caso ML/Amazon/Magalu podem funcionar na mesma; para Shopee, rede residencial ou aceitar o canal vazio; (5) para **gravar** produtos minerados na tua conta, define **`NEXUS_MINING_ASSIGN_USER_ID`** (UUID) no `.env` ou runtime settings, senão `mining_persist` fica `off`.
 
 ### `system_runtime_settings` sem linhas — é normal
 

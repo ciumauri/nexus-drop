@@ -96,7 +96,9 @@ test-integration:
 	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; export RUN_INTEGRATION=1; pytest tests/test_integration_bulk.py -q'
 
 test-mining-live:
-	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; python3 scripts/test_mining_live.py'
+	@bash -c 'set -a && [ -f .env ] && . ./.env; set +a; \
+	  export NEXUS_LIVE_MINT_JWT=$${NEXUS_LIVE_MINT_JWT:-1}; \
+	  python3 scripts/test_mining_live.py'
 
 test-coverage:
 	@echo "🧪 Running tests with coverage..."

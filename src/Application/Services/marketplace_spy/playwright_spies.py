@@ -10,6 +10,8 @@ from urllib.parse import quote_plus
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_magalu_walk,
+    candidates_from_shopee_hrefs,
+    candidates_from_shopee_search_items_json,
     magalu_next_from_html,
     magalu_walk_legacy,
     parse_amazon_search_asin_html,
@@ -73,13 +75,115 @@ def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTr
 def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
     kw = get_runtime_str("NEXUS_SPY_SHOPEE_QUERY", "fone bluetooth").strip() or "fone bluetooth"
     url = f"https://shopee.com.br/search?keyword={quote_plus(kw)}"
-    ctx = _new_context(browser)
+    ctx = browser.new_context(
+        user_agent=_DEFAULT_UA,
+        locale="pt-BR",
+        viewport={"width": 1280, "height": 900},
+        extra_http_headers={
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
+            "Referer": "https://shopee.com.br/",
+        },
+    )
     page = ctx.new_page()
+    api_bodies: List[Dict[str, Any]] = []
+
+    def _on_response(response: Any) -> None:
+        try:
+            if response.status != 200:
+                return
+            if "shopee.com.br" not in response.url:
+                return
+            try:
+                j = response.json()
+            except Exception:
+                return
+            if not isinstance(j, dict):
+                return
+            items = j.get("items")
+            if items is None:
+                items = (j.get("data") or {}).get("items")
+            if not isinstance(items, list) or not items:
+                return
+            if not isinstance(items[0], dict):
+                return
+            if "item_basic" not in items[0] and "itemid" not in items[0] and "item_id" not in items[0]:
+                return
+            api_bodies.append(j)
+        except Exception:
+            pass
+
     try:
+        page.on("response", _on_response)
         page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-        page.wait_for_timeout(4000)
+        page.wait_for_timeout(2500)
+        sel_timeout = min(28000, max(8000, int(timeout_ms * 0.55)))
+        try:
+            page.wait_for_selector('a[href*="-i."]', timeout=sel_timeout)
+        except Exception:
+            logger.info("playwright shopee_br: links -i. ainda não visíveis; tenta XHR + scroll")
+        for _ in range(5):
+            page.evaluate("window.scrollBy(0, 1600)")
+            page.wait_for_timeout(800)
+        page.wait_for_timeout(2000)
+
+        for body in api_bodies:
+            got = candidates_from_shopee_search_items_json(body, lim)
+            if got:
+                logger.info("playwright shopee_br: API search_items devolveu %s candidatos", len(got))
+                return got
+
+        hrefs = page.evaluate(
+            """() => {
+                const s = new Set();
+                for (const a of document.querySelectorAll('a[href*="-i."]')) {
+                  try { s.add(new URL(a.href).href.split('#')[0]); } catch (e) {}
+                }
+                return [...s];
+            }"""
+        )
+        got = []
+        if isinstance(hrefs, list) and hrefs:
+            got = candidates_from_shopee_hrefs(hrefs, limit=lim)
+        if got:
+            logger.info("playwright shopee_br: DOM devolveu %s candidatos", len(got))
+            return got
         html = page.content()
-        return parse_shopee_search_html(html, limit=lim)
+        got = parse_shopee_search_html(html, limit=lim)
+        if got:
+            logger.info("playwright shopee_br: parse HTML devolveu %s candidatos", len(got))
+            return got
+
+        try:
+            r_api = page.context.request.get(
+                "https://shopee.com.br/api/v4/search/search_items",
+                params={
+                    "by": "sales",
+                    "keyword": kw,
+                    "limit": str(lim),
+                    "newest": "0",
+                    "page_type": "search",
+                    "scenario": "PAGE_GLOBAL_SEARCH",
+                },
+                headers={
+                    "Referer": url,
+                    "x-requested-with": "XMLHttpRequest",
+                    "Accept": "application/json",
+                },
+                timeout=timeout_ms,
+            )
+            if r_api.ok:
+                got2 = candidates_from_shopee_search_items_json(r_api.json(), lim)
+                if got2:
+                    logger.info("playwright shopee_br: GET search_items (cookies do contexto) → %s", len(got2))
+                    return got2
+        except Exception as e:
+            logger.info("playwright shopee_br: fallback API request: %s", e)
+
+        logger.warning(
+            "playwright shopee_br: 0 candidatos — Shopee bloqueia muitos IPs/servidores; "
+            "tenta rede residencial ou ignora o canal."
+        )
+        return []
     except Exception as e:
         logger.warning("playwright shopee_br: %s", e)
         return []
