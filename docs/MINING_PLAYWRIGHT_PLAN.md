@@ -39,7 +39,7 @@ Autoridade para agentes sobre a evolução do radar **AM-3** e da fonte **AM-2**
 
 ## Docker
 
-- `playwright` em `requirements.txt`; `playwright install --with-deps chromium` no **Dockerfile.dev** e **Dockerfile.prod** (API e worker partilham imagem em compose prod — ambos podem lançar browser se `execute-sync` ou tarefas o exigirem).
+- `playwright` em `requirements.txt`; imagens **bookworm** + dependências APT explícitas para Chromium e `playwright install chromium` (evita `install --with-deps`, que em Debian recente cai em pacotes Ubuntu inexistentes). API e worker partilham imagem em compose prod.
 - Para reduzir superfície, podes no futuro separar imagem só-worker com browser.
 
 ## Transparência (extensão AL-4)

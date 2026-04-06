@@ -1,14 +1,39 @@
-FROM python:3.11-slim
+# Bookworm: python:3.11-slim (latest) pode ser Trixie e o `playwright install --with-deps`
+# cai em pacotes Ubuntu inexistentes (ex.: ttf-unifont). Depósitos explícitos + só o browser.
+FROM python:3.11-slim-bookworm
 
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
+# Install system dependencies + libs para Chromium headless (Playwright)
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
     curl \
     git \
     vim \
+    ca-certificates \
+    fonts-liberation \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libatspi2.0-0 \
+    libcairo2 \
+    libcups2 \
+    libdbus-1-3 \
+    libdrm2 \
+    libgbm1 \
+    libglib2.0-0 \
+    libnspr4 \
+    libnss3 \
+    libpango-1.0-0 \
+    libx11-6 \
+    libxcb1 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxext6 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
     && rm -rf /var/lib/apt/lists/*
 
 # Upgrade pip and install Python dependencies directly (faster than poetry)
@@ -20,7 +45,9 @@ COPY requirements.txt ./
 # Install core dependencies for faster build
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN playwright install --with-deps chromium
+# Default 30s é curto para ~160MB em redes lentas / proxies
+ENV PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=180000
+RUN playwright install chromium
 
 # Copy application code
 COPY src/ ./src/
