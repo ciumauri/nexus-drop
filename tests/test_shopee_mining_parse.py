@@ -9,16 +9,24 @@ from src.Application.Services.marketplace_spy.mining_page_parse import (
 )
 
 
-def test_candidates_from_shopee_hrefs_product_path():
+def test_candidates_from_shopee_hrefs_i_suffix():
     hrefs = [
         "https://shopee.com.br/produto-x-i.111.222",
-        "https://shopee.com.br/product/333/444",
+        "https://shopee.com.br/outro-slug-i.333.444?foo=1",
     ]
     c = candidates_from_shopee_hrefs(hrefs, limit=10)
     assert len(c) == 2
     urls = {x.listing_url for x in c}
     assert "https://shopee.com.br/produto-x-i.111.222" in urls
-    assert "https://shopee.com.br/p-i.333.444" in urls
+    assert "https://shopee.com.br/outro-slug-i.333.444" in urls
+
+
+def test_candidates_from_shopee_hrefs_ignores_non_shopee_and_fake_product_path():
+    hrefs = [
+        "https://shopee.com.br/product/1/2",
+        "https://example.com/x-i.9.9",
+    ]
+    assert candidates_from_shopee_hrefs(hrefs, limit=10) == []
 
 
 def test_parse_shopee_unicode_escaped_json():
