@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_meli_search_json,
+    candidates_from_shopee_search_items_json,
     parse_magalu_next_any_products,
     parse_magalu_next_products,
     parse_magalu_product_links_html,
@@ -106,6 +107,35 @@ def test_magalu_product_links_relative_href():
     assert len(c) == 1
     assert c[0].listing_url.startswith("https://www.magazineluiza.com.br/")
     assert "/p/" in c[0].listing_url
+
+
+def test_shopee_search_items_nested_item_basic():
+    data = {
+        "items": [
+            {
+                "item": {
+                    "item_basic": {
+                        "itemid": 101,
+                        "shopid": 202,
+                        "name": "Produto SRP",
+                        "price": 5000000,
+                    }
+                }
+            }
+        ]
+    }
+    c = candidates_from_shopee_search_items_json(data, 5)
+    assert len(c) == 1
+    assert c[0].channel_id == "shopee_br"
+    assert c[0].raw_metadata.get("itemid") == 101
+    assert c[0].raw_metadata.get("shopid") == 202
+
+
+def test_shopee_search_items_top_level_ids():
+    data = {"items": [{"itemid": 303, "shopid": 404, "name": "Top"}]}
+    c = candidates_from_shopee_search_items_json(data, 5)
+    assert len(c) == 1
+    assert "303" in c[0].listing_url or c[0].listing_url.endswith("/303")
 
 
 def test_meli_lista_produto_host():

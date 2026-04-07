@@ -350,7 +350,7 @@ def parse_amazon_search_asin_html(html: str, *, limit: int) -> List[MarketplaceT
 
 
 def candidates_from_shopee_search_items_json(data: Dict[str, Any], lim: int) -> List[MarketplaceTrendCandidate]:
-    """Parse do JSON `search_items` (API v4) — mesmo formato que o browser obtém em XHR."""
+    """Parse do JSON `search_items` (API v4, `version=2` no pedido — vê rede Shopee BR)."""
     items = data.get("items")
     if items is None:
         items = (data.get("data") or {}).get("items") or []
@@ -360,12 +360,28 @@ def candidates_from_shopee_search_items_json(data: Dict[str, Any], lim: int) -> 
     for row in items[:lim]:
         if not isinstance(row, dict):
             continue
-        if "item" in row and isinstance(row["item"], dict) and "item_basic" not in row:
-            row = row["item"]
-        basic = row.get("item_basic") or row
-        iid = basic.get("itemid") or basic.get("item_id")
-        sid = basic.get("shopid") or basic.get("shop_id")
-        name = (basic.get("name") or "").strip() or "Shopee item"
+        basic: Dict[str, Any]
+        if "item" in row and isinstance(row["item"], dict):
+            inner = row["item"]
+            ib = inner.get("item_basic")
+            basic = ib if isinstance(ib, dict) else inner
+        elif isinstance(row.get("item_basic"), dict):
+            basic = row["item_basic"]
+        else:
+            basic = row
+        iid = (
+            basic.get("itemid")
+            or basic.get("item_id")
+            or row.get("itemid")
+            or row.get("item_id")
+        )
+        sid = (
+            basic.get("shopid")
+            or basic.get("shop_id")
+            or row.get("shopid")
+            or row.get("shop_id")
+        )
+        name = (basic.get("name") or row.get("name") or "").strip() or "Shopee item"
         raw_price = basic.get("price") or basic.get("price_min")
         sold = basic.get("sold") or basic.get("historical_sold")
         pl: float | None = None
