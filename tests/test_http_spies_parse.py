@@ -6,11 +6,42 @@ from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_meli_search_json,
     candidates_from_shopee_dom_rows,
     candidates_from_shopee_search_items_json,
+    parse_amazon_search_asin_html,
     parse_magalu_next_any_products,
     parse_magalu_next_products,
     parse_magalu_product_links_html,
     parse_meli_lista_html,
 )
+
+
+def test_amazon_serp_title_from_aria_label():
+    html = """
+    <div data-asin="B09XJL4B9H" data-component-type="s-search-result">
+      <a aria-label="Electrolux Kit 12 Potes Herméticos" class="a-link-normal"
+         href="/dp/B09XJL4B9H/ref=sr_1_1">
+        <span class="a-size-medium">Electrolux Kit 12 Potes Herméticos</span>
+      </a>
+    </div>
+    """
+    c = parse_amazon_search_asin_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].raw_metadata.get("asin") == "B09XJL4B9H"
+    assert "Electrolux" in c[0].listing_title
+    assert "Amazon.com.br" not in c[0].listing_title
+    assert c[0].listing_url.endswith("/dp/B09XJL4B9H")
+
+
+def test_amazon_serp_title_fallback_span_without_aria():
+    html = """
+    <div data-asin="B0CL8H7GJL">
+      <h2 class="a-size-base-plus"><a href="/dp/B0CL8H7GJL">
+        <span class="a-size-medium a-color-base a-text-normal">Fone Bluetooth XYZ modelo Pro</span>
+      </a></h2>
+    </div>
+    """
+    c = parse_amazon_search_asin_html(html, limit=5)
+    assert len(c) == 1
+    assert "Fone Bluetooth" in c[0].listing_title
 
 
 def test_meli_search_json_basic():

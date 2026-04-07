@@ -182,7 +182,7 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
         else:
             usd = fallback_usd
         ext_url = (c.listing_url or "").strip() or f"https://stub.nexus-drop.invalid/{c.channel_id}"
-        name = f"[{c.channel_id}] {c.listing_title[:200]}"
+        name = (c.listing_title or "").strip()[:200] or f"Produto {c.channel_id}"
         pr = try_persist_mined_product(
             source=_persist_source_key(c),
             name=name,

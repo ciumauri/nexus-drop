@@ -26,6 +26,10 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { resolveListingLink } from "@/lib/marketplace-listing-link";
+import {
+  marketplaceBadgeLabelFromSource,
+  stripMiningChannelPrefix,
+} from "@/lib/mining-product-display";
 
 export type ProductRow = {
   product_id: number;
@@ -112,7 +116,7 @@ export function InventoryDataTable({
                   className="size-4 rounded border-input"
                   checked={selected.has(row.original.product_id)}
                   onChange={() => onToggle(row.original.product_id)}
-                  aria-label={`Selecionar ${row.original.name}`}
+                  aria-label={`Selecionar ${stripMiningChannelPrefix(row.original.name)}`}
                 />
               ),
               enableSorting: false,
@@ -130,10 +134,15 @@ export function InventoryDataTable({
       {
         accessorKey: "name",
         header: "Produto",
-        cell: ({ row }) => (
+        cell: ({ row }) => {
+          const displayName = stripMiningChannelPrefix(row.original.name);
+          const originBadge = marketplaceBadgeLabelFromSource(row.original.source);
+          return (
           <div className="min-w-0 max-w-[220px] sm:max-w-md">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate font-medium">{row.original.name}</span>
+              <span className="truncate font-medium" title={row.original.name}>
+                {displayName}
+              </span>
               {row.original.status ? (
                 <Badge variant="secondary" className="shrink-0 font-normal text-xs">
                   {row.original.status}
@@ -144,9 +153,13 @@ export function InventoryDataTable({
                   Em alta
                 </Badge>
               ) : null}
-              {row.original.source ? (
-                <Badge variant="outline" className="shrink-0 font-normal text-[0.65rem]">
-                  {row.original.source}
+              {originBadge ? (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 font-normal text-[0.65rem]"
+                  title={row.original.source ?? undefined}
+                >
+                  {originBadge}
                 </Badge>
               ) : null}
               {row.original.cognitive_selection?.pecado_primario ? (
@@ -166,7 +179,8 @@ export function InventoryDataTable({
               </div>
             ) : null}
           </div>
-        ),
+          );
+        },
       },
       {
         accessorKey: "cost_usd",
@@ -285,7 +299,7 @@ export function InventoryDataTable({
     globalFilterFn: (row, _columnId, filterValue) => {
       const q = String(filterValue ?? "").toLowerCase().trim();
       if (!q) return true;
-      const name = String(row.original.name).toLowerCase();
+      const name = stripMiningChannelPrefix(String(row.original.name)).toLowerCase();
       const src = String(row.original.source ?? "").toLowerCase();
       const sin = String(row.original.cognitive_selection?.pecado_primario ?? "").toLowerCase();
       return name.includes(q) || src.includes(q) || sin.includes(q);

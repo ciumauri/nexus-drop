@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from html import unescape as html_unescape
+from html import unescape as html_unescape
 from typing import Any, Dict, List
 from urllib.parse import unquote, urlparse
 
@@ -422,26 +424,87 @@ def candidates_from_magalu_walk(raw_list: List[Dict[str, Any]], *, limit: int) -
     return out
 
 
+def _clean_amazon_listing_title(raw: str) -> str:
+    t = html_unescape(raw)
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = " ".join(t.split())
+    low = t.lower()
+    for junk in (
+        "patrocinado",
+        "sponsored",
+        "anúncio",
+        "publicidade",
+    ):
+        if low.startswith(junk):
+            t = t[len(junk) :].lstrip(" :–-").strip()
+            low = t.lower()
+    return t[:500].strip()
+
+
+def _amazon_title_from_serp_snippet(snippet: str, asin: str) -> str:
+    """Título junto ao cartão de resultado (aria-label no link /dp, depois spans típicos)."""
+    esc = re.escape(asin)
+    for pat in (
+        rf'<a[^>]*aria-label="([^"]{{8,900}})"[^>]*href="[^"]*/dp/{esc}',
+        rf'<a[^>]*href="[^"]*/dp/{esc}[^"]*"[^>]*aria-label="([^"]{{8,900}})"',
+    ):
+        mm = re.search(pat, snippet, re.I | re.DOTALL)
+        if mm:
+            t = _clean_amazon_listing_title(mm.group(1))
+            if len(t) >= 8 and not t.lower().startswith("ir para"):
+                return t
+    span_patterns = (
+        re.compile(
+            r'<h2[^>]*>[\s\S]*?<span[^>]*>([^<]{8,900})</span>',
+            re.I,
+        ),
+        re.compile(
+            r'<span[^>]*class="[^"]*a-size-medium[^"]*a-color-base[^"]*"[^>]*>([^<]{8,900})</span>',
+            re.I,
+        ),
+        re.compile(
+            r'<span[^>]*class="[^"]*a-size-base-plus[^"]*"[^>]*>([^<]{8,900})</span>',
+            re.I,
+        ),
+    )
+    for rx in span_patterns:
+        mm = rx.search(snippet)
+        if mm:
+            t = _clean_amazon_listing_title(mm.group(1))
+            if len(t) >= 8:
+                return t
+    return ""
+
+
 def parse_amazon_search_asin_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
-    asins: List[str] = []
-    for m in re.finditer(r'data-asin="([A-Z0-9]{10})"', html):
-        a = m.group(1)
-        if a not in asins and a != "B000000000":
-            asins.append(a)
-        if len(asins) >= limit:
-            break
-    return [
-        MarketplaceTrendCandidate(
-            channel_id="amazon_com_br",
-            listing_title=f"Amazon.com.br {asin}",
-            listing_url=f"https://www.amazon.com.br/dp/{asin}",
-            price_listing=None,
-            currency_listing="BRL",
-            is_trending=True,
-            raw_metadata={"asin": asin},
+    """Resultados de busca / bestsellers: ``data-asin`` + título visível no cartão (não só o ASIN)."""
+    text = html.replace("&amp;", "&")
+    seen: set[str] = set()
+    out: List[MarketplaceTrendCandidate] = []
+    for m in re.finditer(r'data-asin="([A-Z0-9]{10})"', text):
+        asin = m.group(1)
+        if asin == "B000000000" or asin in seen:
+            continue
+        start = max(0, m.start() - 400)
+        snippet = text[start : m.start() + 9000]
+        title = _amazon_title_from_serp_snippet(snippet, asin)
+        if not title:
+            title = f"Produto Amazon ({asin})"
+        seen.add(asin)
+        out.append(
+            MarketplaceTrendCandidate(
+                channel_id="amazon_com_br",
+                listing_title=title[:500],
+                listing_url=f"https://www.amazon.com.br/dp/{asin}",
+                price_listing=None,
+                currency_listing="BRL",
+                is_trending=True,
+                raw_metadata={"asin": asin},
+            )
         )
-        for asin in asins
-    ]
+        if len(out) >= limit:
+            break
+    return out
 
 
 def candidates_from_shopee_search_items_json(data: Dict[str, Any], lim: int) -> List[MarketplaceTrendCandidate]:
