@@ -61,10 +61,63 @@ def candidates_from_meli_search_json(data: Dict[str, Any], lim: int) -> List[Mar
     return out
 
 
+def _meli_listing_urls_from_ld_json(html: str) -> List[str]:
+    """URLs `/p/MLB…` em ``application/ld+json`` (frontend search-nordic costuma encher o grafo Schema.org)."""
+    out: List[str] = []
+    for m in re.finditer(
+        r'<script[^>]+type\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+        html,
+        re.I | re.DOTALL,
+    ):
+        raw = (m.group(1) or "").strip()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+
+        def _urls_from_product(node: Dict[str, Any]) -> None:
+            typ = node.get("@type")
+            is_prod = typ == "Product" or (isinstance(typ, list) and "Product" in typ)
+            if not is_prod:
+                return
+            off = node.get("offers")
+            cand: List[str] = []
+            if isinstance(off, dict) and isinstance(off.get("url"), str):
+                cand.append(off["url"])
+            elif isinstance(off, list):
+                for o in off:
+                    if isinstance(o, dict) and isinstance(o.get("url"), str):
+                        cand.append(o["url"])
+            for u in cand:
+                if re.search(r"mercadolivre\.com\.br/.+/p/MLB\d+", u, re.I):
+                    out.append(u.split("#")[0])
+
+        if isinstance(data, dict):
+            graph = data.get("@graph")
+            if isinstance(graph, list):
+                for node in graph:
+                    if isinstance(node, dict):
+                        _urls_from_product(node)
+            _urls_from_product(data)
+        elif isinstance(data, list):
+            for node in data:
+                if isinstance(node, dict):
+                    _urls_from_product(node)
+                    g2 = node.get("@graph")
+                    if isinstance(g2, list):
+                        for n2 in g2:
+                            if isinstance(n2, dict):
+                                _urls_from_product(n2)
+    return out
+
+
 def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
-    """Extrai anúncios da lista ML: polycard /p/MLB…, produto.mercadolivre.com.br/MLB-…, aspas simples."""
+    """Extrai anúncios da lista ML: hrefs, JSON-LD Product/offers.url, produto.mercadolivre…/MLB-…"""
     text = html.replace("&amp;", "&")
     raw_hrefs: List[str] = []
+    raw_hrefs.extend(_meli_listing_urls_from_ld_json(text))
     for pat in (
         r'href="(https://www\.mercadolivre\.com\.br/[^"]+/p/MLB\d+[^"]*)',
         r"href='(https://www\.mercadolivre\.com\.br/[^']+/p/MLB\d+[^']*)",

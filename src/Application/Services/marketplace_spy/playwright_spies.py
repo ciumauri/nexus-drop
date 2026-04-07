@@ -131,6 +131,23 @@ def _meli_list_urls_to_try() -> List[str]:
     ]
 
 
+def _meli_dismiss_cookies(page: Any) -> None:
+    """Banner nordic: ``data-testid`` ou classe do botão «Aceitar cookies»."""
+    for sel in (
+        '[data-testid="action:understood-button"]',
+        '[data-testid="action:key-accept"]',
+        "button.cookie-consent-banner-opt-out__action--key-accept",
+    ):
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible(timeout=900):
+                loc.click(timeout=3500)
+                page.wait_for_timeout(600)
+                return
+        except Exception:
+            continue
+
+
 def _scroll_page_lazy(page: Any, steps: int = 5, pause_ms: int = 700) -> None:
     for _ in range(steps):
         try:
@@ -151,6 +168,7 @@ def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTr
                 logger.info("playwright meli_br: goto %s — %s", lista_url, nav_e)
                 continue
             page.wait_for_timeout(2000)
+            _meli_dismiss_cookies(page)
             try:
                 page.wait_for_selector(
                     'a[href*="/p/MLB"], a[href*="MLB-"], a[href*="mercadolivre.com.br"]',
@@ -275,18 +293,7 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
                 return
             if not isinstance(items[0], dict):
                 return
-            r0 = items[0]
-            if "item_basic" in r0:
-                api_bodies.append(j)
-                return
-            if isinstance(r0.get("item"), dict) and (
-                r0["item"].get("itemid") is not None or r0["item"].get("item_id") is not None
-            ):
-                api_bodies.append(j)
-                return
-            if r0.get("itemid") is not None or r0.get("item_id") is not None:
-                api_bodies.append(j)
-                return
+            api_bodies.append(j)
         except Exception:
             pass
 
@@ -300,7 +307,10 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
             pass
         _shopee_dismiss_overlays(page)
         if "buyer/login" in (page.url or ""):
-            logger.info("playwright shopee_br: redirecionou para login em %s", nav_url[:70])
+            logger.info(
+                "playwright shopee_br: página de login (URL) — sem grelha SRP; %s",
+                nav_url[:70],
+            )
         page.wait_for_timeout(1800)
         sel_timeout = min(28000, max(8000, int(timeout_ms * 0.55)))
         try:
@@ -414,7 +424,8 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
                 logger.info("playwright shopee_br: fluxo %s: %s", label, e)
 
         logger.warning(
-            "playwright shopee_br: 0 candidatos — cookie/login ou anti-bot; tenta proxy residencial."
+            "playwright shopee_br: 0 candidatos — HTML sem links -i.*, XHR search_items sem items "
+            "(ex. erro 90309999) ou fluxo terminou em /buyer/login; ambiente de automação diferente do browser."
         )
         return []
     except Exception as e:

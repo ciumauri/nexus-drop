@@ -45,6 +45,21 @@ def test_meli_lista_html_extracts_polycard_hrefs():
     assert c[0].listing_url.startswith("https://www.mercadolivre.com.br/foo-bar/p/MLB47436035")
 
 
+def test_meli_lista_html_ld_json_graph():
+    """Sem hrefs: só Schema.org @graph (como no frontend search-nordic)."""
+    html = """
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"Product","name":"Fone X","offers":{"url":"https://www.mercadolivre.com.br/fone-x/p/MLB111"}}
+    ]}
+    </script>
+    """
+    c = parse_meli_lista_html(html, limit=10)
+    assert len(c) == 1
+    assert c[0].listing_url == "https://www.mercadolivre.com.br/fone-x/p/MLB111"
+    assert "fone" in c[0].listing_title.lower()
+
+
 def test_magalu_next_products_path():
     nx = {
         "props": {
