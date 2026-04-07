@@ -2,6 +2,7 @@ from typing import Dict, Any, List, Optional
 from dataclasses import dataclass
 import time
 
+from ..Services.marketplace_spy.mining_page_parse import shopee_br_product_url
 from ...Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter, MeliProduct
 from ...Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter, AmazonProduct
 from ...Infrastructure.Marketplaces.shopee_adapter import ShopeeAdapter, ShopeeProduct
@@ -219,7 +220,11 @@ class PublishCampaignUseCase:
             marketplace="SHOPEE",
             success=True,
             product_id=result.get("item", {}).get("item_id", ""),
-            url=f"https://shopee.com.br/product/{result.get('shop_id', '')}/{result.get('item_id', '')}",
+            url=shopee_br_product_url(
+                result.get("shop_id", "") or "",
+                (result.get("item") or {}).get("item_id", "") or result.get("item_id", "") or "",
+                title=shopee_product.item_name,
+            ),
             error=None
         )
     

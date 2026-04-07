@@ -17,8 +17,8 @@ def test_candidates_from_shopee_hrefs_product_path():
     c = candidates_from_shopee_hrefs(hrefs, limit=10)
     assert len(c) == 2
     urls = {x.listing_url for x in c}
-    assert "https://shopee.com.br/product/111/222" in urls
-    assert "https://shopee.com.br/product/333/444" in urls
+    assert "https://shopee.com.br/produto-x-i.111.222" in urls
+    assert "https://shopee.com.br/p-i.333.444" in urls
 
 
 def test_parse_shopee_unicode_escaped_json():
@@ -46,7 +46,7 @@ def test_candidates_from_shopee_search_items_json_v4():
     c = candidates_from_shopee_search_items_json(data, 5)
     assert len(c) == 1
     assert c[0].listing_title.startswith("Produto X")
-    assert c[0].listing_url == "https://shopee.com.br/product/888/999"
+    assert c[0].listing_url == "https://shopee.com.br/produto-x-i.888.999"
     assert c[0].price_listing == 199.0
 
 

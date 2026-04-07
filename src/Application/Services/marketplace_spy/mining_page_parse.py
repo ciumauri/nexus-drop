@@ -7,10 +7,25 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any, Dict, List
 from urllib.parse import unquote
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
+
+
+def _shopee_br_slug_prefix(title: str) -> str:
+    """Segmento antes de ``-i.shopid.itemid`` (Shopee BR não usa ``/product/shop/item``)."""
+    t = unicodedata.normalize("NFKD", (title or "").strip())
+    t = t.encode("ascii", "ignore").decode("ascii")
+    t = re.sub(r"[^a-zA-Z0-9]+", "-", t).strip("-").lower()
+    return t if t else "p"
+
+
+def shopee_br_product_url(shopid: str | int, itemid: str | int, *, title: str = "") -> str:
+    """URL canónica de página de produto Shopee BR: ``https://shopee.com.br/{slug}-i.{shopid}.{itemid}``."""
+    slug = _shopee_br_slug_prefix(title)
+    return f"https://shopee.com.br/{slug}-i.{shopid}.{itemid}"
 
 
 def candidates_from_meli_search_json(data: Dict[str, Any], lim: int) -> List[MarketplaceTrendCandidate]:
@@ -398,7 +413,7 @@ def candidates_from_shopee_search_items_json(data: Dict[str, Any], lim: int) -> 
             isold = None
         if not sid or not iid:
             continue
-        url = f"https://shopee.com.br/product/{sid}/{iid}"
+        url = shopee_br_product_url(sid, iid, title=name)
         meta: Dict[str, Any] = {"itemid": iid, "shopid": sid}
         out.append(
             MarketplaceTrendCandidate(
@@ -431,9 +446,13 @@ def candidates_from_shopee_hrefs(hrefs: List[str], *, limit: int) -> List[Market
     pat_prod = re.compile(r"shopee\.com\.br/(?:[^/]+/)?product/(\d+)/(\d+)", re.I)
     for raw in hrefs:
         h = unquote((raw or "").strip())
+        if h.startswith("//"):
+            h = "https:" + h
         if not h:
             continue
-        m = pat_i.search(h) or pat_prod.search(h)
+        m_i = pat_i.search(h)
+        m_prod = pat_prod.search(h) if not m_i else None
+        m = m_i or m_prod
         if not m:
             continue
         shopid, itemid = m.group(1), m.group(2)
@@ -441,7 +460,11 @@ def candidates_from_shopee_hrefs(hrefs: List[str], *, limit: int) -> List[Market
         if key in seen:
             continue
         seen.add(key)
-        url = f"https://shopee.com.br/product/{shopid}/{itemid}"
+        if m_i:
+            base = h.split("?", 1)[0].split("#", 1)[0].strip()
+            url = base if base.lower().startswith("http") else f"https://shopee.com.br/{base.lstrip('/')}"
+        else:
+            url = shopee_br_product_url(shopid, itemid)
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="shopee_br",
@@ -482,7 +505,7 @@ def parse_shopee_search_html(html: str, *, limit: int) -> List[MarketplaceTrendC
             MarketplaceTrendCandidate(
                 channel_id="shopee_br",
                 listing_title=f"Shopee {itemid}"[:500],
-                listing_url=f"https://shopee.com.br/product/{shopid}/{itemid}",
+                listing_url=shopee_br_product_url(shopid, itemid),
                 price_listing=None,
                 currency_listing="BRL",
                 is_trending=True,
