@@ -233,11 +233,19 @@ def parse_magalu_next_any_products(nx: Dict[str, Any], *, limit: int) -> List[Ma
 
 def parse_magalu_product_links_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
     """Fallback quando `__NEXT_DATA__` não traz lista (CSR / anti-bot leve)."""
-    urls = re.findall(
-        r"https://www\.magazineluiza\.com\.br[^\"'\\s<>?]+?\.html",
-        html.replace("\\u002F", "/").replace("\\/", "/"),
+    blob = html.replace("\\u002F", "/").replace("\\/", "/")
+    urls: List[str] = re.findall(
+        r"https://www\.magazineluiza\.com\.br[^\s\"'<>?]+?\.html",
+        blob,
         flags=re.I,
     )
+    urls += re.findall(
+        r"https://www\.magazineluiza\.com\.br/[\w\-]+/[\w\-]+/p/\d+/jk/[\w\-]+(?:\.html)?",
+        blob,
+        flags=re.I,
+    )
+    for rel in re.findall(r'href="(/[^"<>]*/p/\d+/jk/[^"<>]+\.html)"', blob, flags=re.I):
+        urls.append("https://www.magazineluiza.com.br" + rel.split("#")[0])
     seen: set[str] = set()
     out: List[MarketplaceTrendCandidate] = []
     for raw in urls:
@@ -287,10 +295,12 @@ def candidates_from_magalu_walk(raw_list: List[Dict[str, Any]], *, limit: int) -
     out: List[MarketplaceTrendCandidate] = []
     seen: set[str] = set()
     for p in raw_list[: limit * 4]:
-        url = (p.get("url") or p.get("href") or "").strip()
-        title = (p.get("title") or p.get("name") or "").strip()
-        if not url or not title:
+        url = (p.get("url") or p.get("href") or p.get("path") or "").strip()
+        title = (p.get("title") or p.get("name") or p.get("description") or "").strip()
+        if not url:
             continue
+        if not title:
+            title = (url.split("/")[-1] or "produto").replace("-", " ")[:500]
         if not url.startswith("http"):
             url = "https://www.magazineluiza.com.br" + (url if url.startswith("/") else f"/{url}")
         if url in seen:

@@ -336,6 +336,14 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "Mineração",
     ),
     (
+        "NEXUS_SPY_MAGALU_FALLBACK_QUERY",
+        "str",
+        "",
+        "Keyword Magalu (2.ª página)",
+        "Só quando MAGALU_QUERY vazio: após /mais-vendidos/ tenta /busca/{este valor}; defeito celular no código.",
+        "Mineração",
+    ),
+    (
         "NEXUS_MARGIN_GUARD_DISABLED",
         "bool",
         False,

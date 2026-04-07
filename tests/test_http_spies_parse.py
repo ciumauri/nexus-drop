@@ -100,6 +100,14 @@ def test_magalu_product_links_html():
     assert "/p/" in c[0].listing_url
 
 
+def test_magalu_product_links_relative_href():
+    html = '<a href="/smartphone/p/974561600/jk/abcdef0123456789.html">x</a>'
+    c = parse_magalu_product_links_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].listing_url.startswith("https://www.magazineluiza.com.br/")
+    assert "/p/" in c[0].listing_url
+
+
 def test_meli_lista_produto_host():
     html = '<a href="https://produto.mercadolivre.com.br/MLB-1234567890-fone-x">x</a>'
     c = parse_meli_lista_html(html, limit=5)

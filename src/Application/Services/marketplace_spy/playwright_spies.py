@@ -178,6 +178,16 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
 
     try:
         page.on("response", _on_response)
+        try:
+            page.goto(
+                "https://shopee.com.br/",
+                wait_until="domcontentloaded",
+                timeout=min(25_000, timeout_ms),
+            )
+            page.wait_for_timeout(2000)
+        except Exception:
+            logger.info("playwright shopee_br: warm-up homepage falhou (continua para busca)")
+        api_bodies.clear()
         page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
         page.wait_for_timeout(2500)
         sel_timeout = min(28000, max(8000, int(timeout_ms * 0.55)))
@@ -278,38 +288,65 @@ def _collect_amazon(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
         ctx.close()
 
 
-def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
+def _magalu_urls_to_try() -> List[str]:
     custom = get_runtime_str("NEXUS_SPY_MAGALU_URL", "").strip()
     q = get_runtime_str("NEXUS_SPY_MAGALU_QUERY", "").strip()
     if custom:
-        url = custom
-    elif q:
-        url = f"https://www.magazineluiza.com.br/busca/{quote_plus(q)}"
-    else:
-        url = "https://www.magazineluiza.com.br/mais-vendidos/"
+        return [custom]
+    if q:
+        return [f"https://www.magazineluiza.com.br/busca/{quote_plus(q)}"]
+    fb = get_runtime_str("NEXUS_SPY_MAGALU_FALLBACK_QUERY", "").strip() or "celular"
+    return [
+        "https://www.magazineluiza.com.br/mais-vendidos/",
+        f"https://www.magazineluiza.com.br/busca/{quote_plus(fb)}",
+        "https://www.magazineluiza.com.br/",
+    ]
+
+
+def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
-        page.goto(url, wait_until="load", timeout=timeout_ms)
-        page.wait_for_timeout(2000)
-        _scroll_page_lazy(page, steps=6, pause_ms=550)
-        page.wait_for_timeout(1200)
-        html = page.content()
-        nx = magalu_next_from_html(html)
-        if nx:
-            got = parse_magalu_next_any_products(nx, limit=lim)
+        for url in _magalu_urls_to_try():
+            try:
+                page.goto(url, wait_until="load", timeout=timeout_ms)
+            except Exception as nav_e:
+                logger.info("playwright magalu_br: goto %s — %s", url[:80], nav_e)
+                continue
+            page.wait_for_timeout(2000)
+            _scroll_page_lazy(page, steps=7, pause_ms=500)
+            page.wait_for_timeout(1200)
+            html = page.content()
+            nx = magalu_next_from_html(html)
+            if nx:
+                got = parse_magalu_next_any_products(nx, limit=lim)
+                if got:
+                    logger.info(
+                        "playwright magalu_br: %s candidatos (__NEXT_DATA__ %s)",
+                        len(got),
+                        url.split("?")[0][:64],
+                    )
+                    return got
+                raw_list = magalu_walk_legacy(nx)
+                got = candidates_from_magalu_walk(raw_list, limit=lim)
+                if got:
+                    logger.info(
+                        "playwright magalu_br: %s candidatos (walk %s)",
+                        len(got),
+                        url.split("?")[0][:64],
+                    )
+                    return got
+            got = parse_magalu_product_links_html(html, limit=lim)
             if got:
-                logger.info("playwright magalu_br: __NEXT_DATA__ devolveu %s candidatos", len(got))
+                logger.info(
+                    "playwright magalu_br: %s candidatos (HTML %s)",
+                    len(got),
+                    url.split("?")[0][:64],
+                )
                 return got
-            raw_list = magalu_walk_legacy(nx)
-            got = candidates_from_magalu_walk(raw_list, limit=lim)
-            if got:
-                logger.info("playwright magalu_br: walk legacy devolveu %s candidatos", len(got))
-                return got
-        got = parse_magalu_product_links_html(html, limit=lim)
-        if got:
-            logger.info("playwright magalu_br: regex HTML devolveu %s candidatos", len(got))
-        return got
+            logger.info("playwright magalu_br: 0 em %s — tenta URL seguinte", url[:72])
+        logger.warning("playwright magalu_br: esgotadas URLs (Magalu pode exigir outro URL em NEXUS_SPY_MAGALU_URL)")
+        return []
     except Exception as e:
         logger.warning("playwright magalu_br: %s", e)
         return []
