@@ -36,6 +36,8 @@ def _assert_marketplace_spy_shape(spy: dict) -> None:
     assert spy.get("spy_mode") in ("stub", "playwright")
     assert isinstance(spy.get("channels"), dict)
     assert isinstance(spy.get("candidates_total"), int)
+    assert isinstance(spy.get("max_persists_per_tick"), int)
+    assert spy["max_persists_per_tick"] >= 0
     assert isinstance(spy.get("stub_persist_attempted"), int)
     assert isinstance(spy.get("stub_persist_details"), list)
 
@@ -94,6 +96,7 @@ def test_execute_sync_both_jobs_validates_marketplace_spy_and_aliexpress(client_
 
     assert body["marketplace_spy"]["spy_mode"] == "stub"
     assert body["marketplace_spy"]["candidates_total"] == 4
+    assert body["marketplace_spy"]["max_persists_per_tick"] == 200
     assert body["marketplace_spy"]["stub_persist_attempted"] == 4
     assert len(body["marketplace_spy"]["stub_persist_details"]) == 4
 

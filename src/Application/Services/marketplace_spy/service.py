@@ -200,6 +200,7 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
         "spy_mode": "stub" if stub_mode else "playwright",
         "channels": per_channel,
         "candidates_total": len(merged),
+        "max_persists_per_tick": persist_cap,
         "stub_persist_attempted": persisted,
         "stub_persist_details": persist_results,
     }
