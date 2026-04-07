@@ -31,7 +31,7 @@ _DEFAULT_UA = (
 
 
 def _limit() -> int:
-    return max(3, min(30, get_runtime_int("NEXUS_SPY_ITEMS_PER_CHANNEL", 8)))
+    return max(3, min(30, get_runtime_int("NEXUS_SPY_ITEMS_PER_CHANNEL", 25)))
 
 
 def _timeout_ms() -> int:

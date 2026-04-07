@@ -111,7 +111,16 @@ export function MiningAdminPanel({ userId }: Props) {
       }
       try {
         const data = JSON.parse(text) as Record<string, unknown>;
-        setSyncFeedback(JSON.stringify(data, null, 2));
+        const spy = data.marketplace_spy as { spy_mode?: string } | undefined;
+        let body = JSON.stringify(data, null, 2);
+        if (spy?.spy_mode === "stub") {
+          body =
+            "⚠️ O servidor está em modo STUB (NEXUS_MARKETPLACE_SPY_MODE=stub): não vais encher a vitrine com links reais. " +
+            "Em Configuração → Mineração (ou env) define playwright. " +
+            "URLs stub.nexus-drop.invalid já não são gravadas na vitrine pública sem NEXUS_MINING_STUB_PERSIST.\n\n" +
+            body;
+        }
+        setSyncFeedback(body);
       } catch {
         setSyncFeedback(text);
       }

@@ -33,6 +33,7 @@ def client_admin_real_mining(monkeypatch):
 def _assert_marketplace_spy_shape(spy: dict) -> None:
     assert spy.get("status") == "ok"
     assert spy.get("strategy") == "multi_marketplace_spy"
+    assert spy.get("spy_mode") in ("stub", "playwright")
     assert isinstance(spy.get("channels"), dict)
     assert isinstance(spy.get("candidates_total"), int)
     assert isinstance(spy.get("stub_persist_attempted"), int)
@@ -91,6 +92,7 @@ def test_execute_sync_both_jobs_validates_marketplace_spy_and_aliexpress(client_
     _assert_marketplace_spy_shape(body["marketplace_spy"])
     _assert_aliexpress_shape(body["aliexpress"])
 
+    assert body["marketplace_spy"]["spy_mode"] == "stub"
     assert body["marketplace_spy"]["candidates_total"] == 4
     assert body["marketplace_spy"]["stub_persist_attempted"] == 4
     assert len(body["marketplace_spy"]["stub_persist_details"]) == 4

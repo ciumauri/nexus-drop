@@ -4,6 +4,7 @@ import pytest
 
 from src.Application.Services.mining_persist import try_persist_mined_product
 from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
+from src.Infrastructure.Config.runtime_settings import invalidate_runtime_settings_cache
 
 
 def test_persist_public_pool_by_default(monkeypatch: pytest.MonkeyPatch):
@@ -205,3 +206,17 @@ def test_persist_public_pool_ignores_requester_uuid(monkeypatch: pytest.MonkeyPa
         )
     assert out["mining_persist"] == "inserted"
     assert fake.products[0].user_id is None
+
+
+def test_stub_invalid_host_skipped_without_stub_persist(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("NEXUS_MINING_STUB_PERSIST", raising=False)
+    invalidate_runtime_settings_cache()
+    out = try_persist_mined_product(
+        source="spy_x",
+        name="demo",
+        external_url="https://stub.nexus-drop.invalid/foo",
+    )
+    assert out["mining_persist"] == "skipped"
+    assert out["stub_persist"] == "skipped"
+    assert out["stub_persist_reason"] == "stub_listing_url"
+    assert "mining_persist_hint" in out

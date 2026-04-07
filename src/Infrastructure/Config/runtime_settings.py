@@ -258,9 +258,9 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
     (
         "NEXUS_SPY_ITEMS_PER_CHANNEL",
         "int",
-        8,
+        25,
         "Itens a pedir por canal (HTTP)",
-        "Máximo ~30 por canal por tick.",
+        "Máximo 30 por canal por tick (Playwright). Defeito 25 para aproximar dezenas de linhas por execução.",
         "Mineração",
     ),
     (

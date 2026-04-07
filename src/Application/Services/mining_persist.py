@@ -103,6 +103,7 @@ def try_persist_mined_product(
 
     Com `NEXUS_MINING_PRIVATE_ASSIGN_ONLY=true`: grava na conta de `NEXUS_MINING_ASSIGN_USER_ID` ou do pedido (legado).
     Com `NEXUS_MINING_STUB_PERSIST` + `NEXUS_MINING_STUB_USER_ID`: grava nesse UUID (testes / demo privada).
+    URLs em `stub.nexus-drop.invalid` ignoram-se na vitrine pública se `NEXUS_MINING_STUB_PERSIST` estiver desligado.
     Deduplica por `external_url` (http) no mesmo âmbito (público vs tenant).
     `is_trending`: sinal da vitrine (listas tendência / radar); `None` grava NULL.
     """
@@ -116,6 +117,18 @@ def try_persist_mined_product(
             "mining_persist": "skipped",
             "stub_persist": "skipped",
             "stub_persist_reason": "missing_user_id",
+        }
+
+    if _is_stub_invalid_host(external_url) and not _stub_persist_enabled():
+        return {
+            "mining_persist": "skipped",
+            "stub_persist": "skipped",
+            "stub_persist_reason": "stub_listing_url",
+            "mining_persist_hint": (
+                "URLs em stub.nexus-drop.invalid não entram na vitrine sem "
+                "NEXUS_MINING_STUB_PERSIST (+ UUID). Para anúncios reais: "
+                "NEXUS_MARKETPLACE_SPY_MODE=playwright no servidor ou em runtime settings."
+            ),
         }
 
     from sqlalchemy import and_
