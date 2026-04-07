@@ -9,7 +9,7 @@ import json
 import re
 import unicodedata
 from typing import Any, Dict, List
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 
@@ -237,6 +237,18 @@ def parse_magalu_next_any_products(nx: Dict[str, Any], *, limit: int) -> List[Ma
             return
         if isinstance(o, dict):
             path = o.get("path")
+            if not (isinstance(path, str) and path.startswith("/") and "/p/" in path):
+                for key in ("url", "productUrl", "href", "link"):
+                    u = o.get(key)
+                    if isinstance(u, str) and "magazineluiza.com.br" in u.lower() and "/p/" in u:
+                        try:
+                            pth = urlparse(u.split("#")[0]).path
+                        except Exception:
+                            pth = ""
+                        if pth.startswith("/") and re.search(r"/p/\d+/", pth):
+                            path = pth
+                            o = {**o, "path": pth}
+                            break
             if isinstance(path, str) and path.startswith("/") and "/p/" in path:
                 title = (
                     (o.get("description") or o.get("title") or o.get("name") or "").strip()
@@ -300,7 +312,7 @@ def parse_magalu_next_any_products(nx: Dict[str, Any], *, limit: int) -> List[Ma
 
 
 def parse_magalu_product_links_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
-    """Fallback quando `__NEXT_DATA__` não traz lista (CSR / anti-bot leve)."""
+    """Fallback: hrefs no HTML — PDP clássico ``.../jk/....html`` e formato novo ``.../p/{id}/te/cod/``."""
     blob = html.replace("\\u002F", "/").replace("\\/", "/")
     urls: List[str] = re.findall(
         r"https://www\.magazineluiza\.com\.br[^\s\"'<>?]+?\.html",
@@ -312,21 +324,36 @@ def parse_magalu_product_links_html(html: str, *, limit: int) -> List[Marketplac
         blob,
         flags=re.I,
     )
+    urls += re.findall(
+        r"https://www\.magazineluiza\.com\.br/[\w\-]+/p/\d+/[\w\-]+/[\w\-]+/?(?=[\s\"'<>]|\?|$)",
+        blob,
+        flags=re.I,
+    )
     for rel in re.findall(r'href="(/[^"<>]*/p/\d+/jk/[^"<>]+\.html)"', blob, flags=re.I):
         urls.append("https://www.magazineluiza.com.br" + rel.split("#")[0])
+    for rel in re.findall(
+        r'href="(/[\w\-]+/p/\d+/[\w\-]+/[\w\-]+/?)(?:\?[^"#]*)?"',
+        blob,
+        flags=re.I,
+    ):
+        urls.append("https://www.magazineluiza.com.br" + rel.split("#")[0].rstrip("/") + "/")
     seen: set[str] = set()
     out: List[MarketplaceTrendCandidate] = []
     for raw in urls:
         u = unquote(raw.split("#")[0].strip())
+        if not u.startswith("https://www.magazineluiza.com.br"):
+            continue
         low = u.lower()
         if any(x in low for x in ("/ajuda", "/login", "/institucional", "/atendimento", "/black-friday")):
             continue
-        if "/p/" not in u and "/jk/" not in u:
+        if not re.search(r"/p/\d+/", u):
             continue
-        if u in seen:
+        dedup = low.split("?")[0].rstrip("/")
+        if dedup in seen:
             continue
-        seen.add(u)
-        slug = u.rsplit("/", 1)[-1].replace(".html", "").replace("-", " ")[:500]
+        seen.add(dedup)
+        slug_part = u.replace("https://www.magazineluiza.com.br/", "").lstrip("/").split("/")[0]
+        slug = slug_part.replace("-", " ")[:500] if slug_part else "Magazine Luiza"
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="magalu_br",

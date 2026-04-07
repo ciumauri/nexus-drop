@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any, Dict, List, Set
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.marketplace_spy.mining_proxy import mining_proxy_enabled, pick_playwright_proxy
@@ -463,14 +463,16 @@ def _magalu_urls_to_try() -> List[str]:
     q = get_runtime_str("NEXUS_SPY_MAGALU_QUERY", "").strip()
     if custom:
         return [custom]
-    if q:
-        return [f"https://www.magazineluiza.com.br/busca/{quote_plus(q)}"]
     fb = get_runtime_str("NEXUS_SPY_MAGALU_FALLBACK_QUERY", "").strip() or "celular"
-    return [
-        "https://www.magazineluiza.com.br/mais-vendidos/",
-        f"https://www.magazineluiza.com.br/busca/{quote_plus(fb)}",
-        "https://www.magazineluiza.com.br/",
+    primary = q or fb
+    urls: List[str] = [
+        f"https://www.magazineluiza.com.br/busca/{quote_plus(primary)}",
     ]
+    if q and fb.lower() != q.lower():
+        urls.append(f"https://www.magazineluiza.com.br/busca/{quote_plus(fb)}")
+    urls.append("https://www.magazineluiza.com.br/")
+    urls.append("https://www.magazineluiza.com.br/mais-vendidos/")
+    return urls
 
 
 def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
@@ -479,13 +481,24 @@ def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
     try:
         for url in _magalu_urls_to_try():
             try:
-                page.goto(url, wait_until="load", timeout=timeout_ms)
+                page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
             except Exception as nav_e:
                 logger.info("playwright magalu_br: goto %s — %s", url[:80], nav_e)
                 continue
-            page.wait_for_timeout(2000)
-            _scroll_page_lazy(page, steps=7, pause_ms=500)
+            page.wait_for_timeout(1500)
+            try:
+                page.wait_for_selector("#__NEXT_DATA__", timeout=min(20_000, max(8000, timeout_ms // 2)))
+            except Exception:
+                pass
+            _pu = urlparse(url)
+            if _pu.netloc.endswith("magazineluiza.com.br") and _pu.path in ("", "/"):
+                try:
+                    page.wait_for_selector('a[href*="/p/"]', timeout=min(14_000, timeout_ms // 3))
+                except Exception:
+                    pass
             page.wait_for_timeout(1200)
+            _scroll_page_lazy(page, steps=7, pause_ms=500)
+            page.wait_for_timeout(1000)
             html = page.content()
             nx = magalu_next_from_html(html)
             if nx:
@@ -514,6 +527,33 @@ def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
                     url.split("?")[0][:64],
                 )
                 return got
+            try:
+                hrefs = page.evaluate(
+                    """() => {
+                      const s = new Set();
+                      for (const a of document.querySelectorAll('a[href*="/p/"]')) {
+                        try {
+                          const u = new URL(a.href);
+                          if (u.hostname === 'www.magazineluiza.com.br') {
+                            s.add(u.origin + u.pathname.split('?')[0]);
+                          }
+                        } catch (e) {}
+                      }
+                      return [...s];
+                    }"""
+                )
+                if isinstance(hrefs, list) and hrefs:
+                    frag = "\n".join(f'<a href="{h}">' for h in hrefs)
+                    got_dom = parse_magalu_product_links_html(frag, limit=lim)
+                    if got_dom:
+                        logger.info(
+                            "playwright magalu_br: %s candidatos (DOM hrefs %s)",
+                            len(got_dom),
+                            url.split("?")[0][:56],
+                        )
+                        return got_dom
+            except Exception:
+                pass
             logger.info("playwright magalu_br: 0 em %s — tenta URL seguinte", url[:72])
         logger.warning("playwright magalu_br: esgotadas URLs (Magalu pode exigir outro URL em NEXUS_SPY_MAGALU_URL)")
         return []

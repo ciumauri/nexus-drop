@@ -109,6 +109,25 @@ def test_magalu_next_any_finds_nested_path():
     assert "/p/" in c[0].listing_url
 
 
+def test_magalu_next_any_from_absolute_product_url():
+    nx = {
+        "props": {
+            "pageProps": {
+                "block": {
+                    "card": {
+                        "url": "https://www.magazineluiza.com.br/geladeira-x/p/99/te/gg/",
+                        "title": "Geladeira X",
+                    }
+                }
+            }
+        }
+    }
+    c = parse_magalu_next_any_products(nx, limit=5)
+    assert len(c) == 1
+    assert c[0].listing_url.endswith("/geladeira-x/p/99/te/gg/")
+    assert "Geladeira" in c[0].listing_title
+
+
 def test_magalu_product_links_html():
     html = '<a href="https://www.magazineluiza.com.br/foo/p/1/jk/abc123.html">x</a>'
     c = parse_magalu_product_links_html(html, limit=5)
@@ -123,6 +142,17 @@ def test_magalu_product_links_relative_href():
     assert len(c) == 1
     assert c[0].listing_url.startswith("https://www.magazineluiza.com.br/")
     assert "/p/" in c[0].listing_url
+
+
+def test_magalu_product_links_pdp_te_segment():
+    """Formato atual de PDP sem jk: /slug/p/{id}/te/cod/"""
+    html = (
+        '<a href="https://www.magazineluiza.com.br/smartphone-x/p/240005100/te/op60/">x</a>'
+    )
+    c = parse_magalu_product_links_html(html, limit=5)
+    assert len(c) == 1
+    assert "/p/240005100/" in c[0].listing_url
+    assert "smartphone" in c[0].listing_title.lower()
 
 
 def test_shopee_search_items_nested_item_basic():
