@@ -9,6 +9,9 @@ from urllib.parse import quote_plus, urlparse
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.marketplace_spy.mining_proxy import mining_proxy_enabled, pick_playwright_proxy
+from src.Application.Services.marketplace_spy.adapters.amazon_br import (
+    collect_amazon_br_candidates_from_html,
+)
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_magalu_walk,
     candidates_from_shopee_dom_rows,
@@ -16,7 +19,6 @@ from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_shopee_search_items_json,
     magalu_next_from_html,
     magalu_walk_legacy,
-    parse_amazon_search_asin_html,
     parse_magalu_next_any_products,
     parse_magalu_product_links_html,
     parse_meli_lista_html,
@@ -450,7 +452,7 @@ def _collect_amazon(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
         page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
         page.wait_for_timeout(2000)
         html = page.content()
-        return parse_amazon_search_asin_html(html, limit=lim)
+        return collect_amazon_br_candidates_from_html(html, limit=lim)
     except Exception as e:
         logger.warning("playwright amazon_com_br: %s", e)
         return []

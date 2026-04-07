@@ -44,6 +44,21 @@ def test_amazon_serp_title_fallback_span_without_aria():
     assert "Fone Bluetooth" in c[0].listing_title
 
 
+def test_amazon_accepts_lowercase_data_asin():
+    html = '<div data-asin="b09xjl4b9h"><a href="/dp/b09xjl4b9h">x</a></div>'
+    c = parse_amazon_search_asin_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].raw_metadata.get("asin") == "B09XJL4B9H"
+
+
+def test_amazon_finds_asin_from_dp_url_without_data_asin():
+    html = '<html><a href="https://www.amazon.com.br/dp/B0CL8H7GJL?ref=sr_1_1">Ver</a></html>'
+    c = parse_amazon_search_asin_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].raw_metadata.get("asin") == "B0CL8H7GJL"
+    assert c[0].listing_url == "https://www.amazon.com.br/dp/B0CL8H7GJL"
+
+
 def test_meli_search_json_basic():
     data = {
         "results": [
