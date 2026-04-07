@@ -439,20 +439,17 @@ def _normalize_shopee_html_blob(html: str) -> str:
 
 
 def candidates_from_shopee_hrefs(hrefs: List[str], *, limit: int) -> List[MarketplaceTrendCandidate]:
-    """Extrai shopid/itemid de hrefs absolutos (lista da DOM ou regex no HTML)."""
+    """Extrai shopid/itemid de URLs Shopee BR: path termina em ``-i.{shopid}.{itemid}`` (formato real do site)."""
     seen: set[tuple[str, str]] = set()
     out: List[MarketplaceTrendCandidate] = []
-    pat_i = re.compile(r"-i\.(\d+)\.(\d+)", re.I)
-    pat_prod = re.compile(r"shopee\.com\.br/(?:[^/]+/)?product/(\d+)/(\d+)", re.I)
+    pat = re.compile(r"-i\.(\d+)\.(\d+)", re.I)
     for raw in hrefs:
         h = unquote((raw or "").strip())
         if h.startswith("//"):
             h = "https:" + h
-        if not h:
+        if not h or "shopee.com.br" not in h.lower():
             continue
-        m_i = pat_i.search(h)
-        m_prod = pat_prod.search(h) if not m_i else None
-        m = m_i or m_prod
+        m = pat.search(h)
         if not m:
             continue
         shopid, itemid = m.group(1), m.group(2)
@@ -460,11 +457,8 @@ def candidates_from_shopee_hrefs(hrefs: List[str], *, limit: int) -> List[Market
         if key in seen:
             continue
         seen.add(key)
-        if m_i:
-            base = h.split("?", 1)[0].split("#", 1)[0].strip()
-            url = base if base.lower().startswith("http") else f"https://shopee.com.br/{base.lstrip('/')}"
-        else:
-            url = shopee_br_product_url(shopid, itemid)
+        base = h.split("?", 1)[0].split("#", 1)[0].strip()
+        url = base if base.lower().startswith("http") else f"https://shopee.com.br/{base.lstrip('/')}"
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="shopee_br",
@@ -482,6 +476,53 @@ def candidates_from_shopee_hrefs(hrefs: List[str], *, limit: int) -> List[Market
         )
         if len(out) >= limit:
             break
+    return out
+
+
+def candidates_from_shopee_dom_rows(rows: List[Any], *, limit: int) -> List[MarketplaceTrendCandidate]:
+    """Converte saída do evaluate no browser (estilo scraper Puppeteer: preço → ancestral → link)."""
+    out: List[MarketplaceTrendCandidate] = []
+    seen: set[str] = set()
+    pat_i = re.compile(r"-i\.(\d+)\.(\d+)", re.I)
+    for row in rows:
+        if len(out) >= limit:
+            break
+        if not isinstance(row, dict):
+            continue
+        permalink = str(row.get("permalink") or "").strip()
+        if not permalink or not pat_i.search(permalink):
+            continue
+        permalink = permalink.split("?")[0].split("#")[0].strip()
+        if permalink in seen:
+            continue
+        seen.add(permalink)
+        title = str(row.get("title") or "").strip() or "Shopee item"
+        try:
+            price = float(row.get("price"))
+        except (TypeError, ValueError):
+            continue
+        if price <= 0:
+            continue
+        thumb = row.get("thumbnail")
+        sv = row.get("salesVolume") or row.get("sales_volume")
+        meta: Dict[str, Any] = {"source": "shopee_dom_eval"}
+        if sv:
+            meta["sales_hint"] = str(sv).strip()
+        m = pat_i.search(permalink)
+        if m:
+            meta["shopid"], meta["itemid"] = m.group(1), m.group(2)
+        out.append(
+            MarketplaceTrendCandidate(
+                channel_id="shopee_br",
+                listing_title=title[:500],
+                listing_url=permalink,
+                price_listing=price,
+                currency_listing="BRL",
+                image_url=str(thumb).strip() if thumb else None,
+                is_trending=True,
+                raw_metadata=meta,
+            )
+        )
     return out
 
 

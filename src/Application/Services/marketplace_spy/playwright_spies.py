@@ -11,6 +11,7 @@ from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.marketplace_spy.mining_proxy import mining_proxy_enabled, pick_playwright_proxy
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_magalu_walk,
+    candidates_from_shopee_dom_rows,
     candidates_from_shopee_hrefs,
     candidates_from_shopee_search_items_json,
     magalu_next_from_html,
@@ -29,6 +30,61 @@ _DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 )
+
+# Fallback DOM alinhado a scrapers Puppeteer (preço R$ → ancestral → <a> com -i.shopid.itemid).
+_SHOPEE_DOM_CARD_EVAL = r"""
+async () => {
+  const results = [];
+  const priceEls = Array.from(document.querySelectorAll("*")).filter(
+    (el) => el.textContent && el.textContent.includes("R$") && el.textContent.length < 24
+  );
+  const cards = new Set();
+  for (const priceEl of priceEls) {
+    let current = priceEl.parentElement;
+    for (let i = 0; i < 6; i++) {
+      if (!current) break;
+      if (current.tagName === "A" || current.querySelector("a")) {
+        cards.add(current);
+        if (current.tagName === "A") break;
+      }
+      current = current.parentElement;
+    }
+  }
+  const seenHref = new Set();
+  for (const card of cards) {
+    const anchor = (card.tagName === "A" ? card : card.querySelector("a"));
+    if (!anchor || !anchor.href) continue;
+    if (!/-i\.\d+\.\d+/.test(anchor.href)) continue;
+    const clean = anchor.href.split("?")[0].split("#")[0];
+    if (seenHref.has(clean)) continue;
+    seenHref.add(clean);
+    const img = card.querySelector("img");
+    const text = card.textContent || "";
+    const pm = text.match(/R\$\s*([\d.]+,\d{2})/);
+    const priceText = pm ? pm[1].replace(/\./g, "").replace(",", ".") : "0";
+    const price = parseFloat(priceText);
+    const nameEl = card.querySelector('div[data-sqe="name"]');
+    const title =
+      (img && img.alt && img.alt.trim()) ||
+      (nameEl && nameEl.textContent && nameEl.textContent.trim()) ||
+      "Produto sem título";
+    const ratingNext = card.querySelector('div[data-sqe="rating"] + div');
+    const salesVolume =
+      (ratingNext && ratingNext.textContent && ratingNext.textContent.trim()) ||
+      ((text.match(/(\d+[kK]?)\s+vendidos/) || [])[1] || "");
+    if (price > 0) {
+      results.push({
+        title,
+        price,
+        permalink: clean,
+        thumbnail: img ? img.src : "",
+        salesVolume,
+      });
+    }
+  }
+  return results;
+}
+"""
 
 
 def _limit() -> int:
@@ -50,7 +106,7 @@ def _new_context(browser: Any, **extra: Any) -> Any:
     kwargs: Dict[str, Any] = {
         "user_agent": _DEFAULT_UA,
         "locale": "pt-BR",
-        "viewport": {"width": 1280, "height": 800},
+        "viewport": {"width": 1366, "height": 768},
     }
     kwargs.update(extra)
     pxy = pick_playwright_proxy()
@@ -67,6 +123,7 @@ def _meli_list_urls_to_try() -> List[str]:
         return [custom]
     slug = _meli_list_slug()
     return [
+        f"https://lista.mercadolivre.com.br/{slug}_NoIndex_True",
         "https://lista.mercadolivre.com.br/produtos-mais-vendidos",
         "https://www.mercadolivre.com.br/mais-vendidos",
         f"https://lista.mercadolivre.com.br/{slug}/mais-vendidos",
@@ -99,6 +156,10 @@ def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTr
                     'a[href*="/p/MLB"], a[href*="MLB-"], a[href*="mercadolivre.com.br"]',
                     timeout=min(12000, max(4000, timeout_ms // 4)),
                 )
+            except Exception:
+                pass
+            try:
+                page.wait_for_selector(".ui-search-layout__item", timeout=min(15000, timeout_ms // 3))
             except Exception:
                 pass
             _scroll_page_lazy(page, steps=5, pause_ms=650)
@@ -178,7 +239,7 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
     list_url = f"https://shopee.com.br/list/{_shopee_list_category_slug(kw_raw)}"
     ctx = _new_context(
         browser,
-        viewport={"width": 1280, "height": 900},
+        viewport={"width": 1366, "height": 768},
         extra_http_headers={
             "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
             "Referer": "https://shopee.com.br/",
@@ -233,6 +294,10 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
         api_bodies.clear()
         page.goto(nav_url, wait_until="domcontentloaded", timeout=timeout_ms)
         page.wait_for_timeout(1200)
+        try:
+            page.wait_for_load_state("networkidle", timeout=min(35_000, timeout_ms))
+        except Exception:
+            pass
         _shopee_dismiss_overlays(page)
         if "buyer/login" in (page.url or ""):
             logger.info("playwright shopee_br: redirecionou para login em %s", nav_url[:70])
@@ -242,9 +307,27 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
             page.wait_for_selector('a[href*="-i."]', timeout=sel_timeout)
         except Exception:
             logger.info("playwright shopee_br: links -i. ainda não visíveis; tenta XHR + scroll")
-        for _ in range(5):
-            page.evaluate("window.scrollBy(0, 1600)")
-            page.wait_for_timeout(800)
+        try:
+            page.evaluate(
+                """async () => {
+                  const distance = 200;
+                  const maxScroll = 4500;
+                  let scrolled = 0;
+                  while (scrolled < maxScroll) {
+                    window.scrollBy(0, distance);
+                    scrolled += distance;
+                    await new Promise((r) => setTimeout(r, 80));
+                    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) break;
+                  }
+                }"""
+            )
+        except Exception:
+            for _ in range(5):
+                try:
+                    page.evaluate("window.scrollBy(0, 1600)")
+                except Exception:
+                    break
+                page.wait_for_timeout(800)
         page.wait_for_timeout(1500)
 
         for body in api_bodies:
@@ -269,6 +352,16 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
         got = parse_shopee_search_html(html, limit=lim)
         if got:
             return got
+
+        try:
+            rows = page.evaluate(_SHOPEE_DOM_CARD_EVAL)
+            if isinstance(rows, list):
+                got_dom = candidates_from_shopee_dom_rows(rows, limit=lim)
+                if got_dom:
+                    logger.info("playwright shopee_br: %s candidatos (DOM card eval)", len(got_dom))
+                    return got_dom
+        except Exception as e:
+            logger.debug("playwright shopee_br: DOM card eval: %s", e)
 
         for by in ("sales", "relevancy"):
             try:

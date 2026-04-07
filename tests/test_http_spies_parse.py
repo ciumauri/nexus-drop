@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_meli_search_json,
+    candidates_from_shopee_dom_rows,
     candidates_from_shopee_search_items_json,
     parse_magalu_next_any_products,
     parse_magalu_next_products,
@@ -136,6 +137,25 @@ def test_shopee_search_items_top_level_ids():
     c = candidates_from_shopee_search_items_json(data, 5)
     assert len(c) == 1
     assert "303" in c[0].listing_url or c[0].listing_url.endswith("/303")
+
+
+def test_shopee_dom_rows_from_browser_eval():
+    rows = [
+        {
+            "title": "Item A",
+            "price": 49.9,
+            "permalink": "https://shopee.com.br/foo-i.111.222",
+            "thumbnail": "https://cf.shopee.com/x.jpg",
+            "salesVolume": "1k",
+        },
+        {"title": "skip", "price": 0, "permalink": "https://shopee.com.br/x-i.1.2"},
+    ]
+    c = candidates_from_shopee_dom_rows(rows, limit=5)
+    assert len(c) == 1
+    assert c[0].listing_url == "https://shopee.com.br/foo-i.111.222"
+    assert c[0].price_listing == 49.9
+    assert c[0].raw_metadata.get("shopid") == "111"
+    assert c[0].raw_metadata.get("source") == "shopee_dom_eval"
 
 
 def test_meli_lista_produto_host():
