@@ -2,7 +2,7 @@ from typing import Dict, Any, List, Optional
 from dataclasses import dataclass
 import time
 
-from ..Services.marketplace_spy.mining_page_parse import shopee_br_product_url
+from ..Services.marketplace_spy.adapters.shopee_br import shopee_br_product_url
 from ...Infrastructure.Marketplaces.meli_adapter import MercadoLivreAdapter, MeliProduct
 from ...Infrastructure.Marketplaces.amazon_adapter import AmazonAdapter, AmazonProduct
 from ...Infrastructure.Marketplaces.shopee_adapter import ShopeeAdapter, ShopeeProduct

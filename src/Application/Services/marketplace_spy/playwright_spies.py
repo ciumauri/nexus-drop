@@ -9,10 +9,8 @@ from urllib.parse import quote_plus, urlparse
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 from src.Application.Services.marketplace_spy.mining_proxy import mining_proxy_enabled, pick_playwright_proxy
-from src.Application.Services.marketplace_spy.adapters.amazon_br import (
+from src.Application.Services.marketplace_spy.adapters import (
     collect_amazon_br_candidates_from_html,
-)
-from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_magalu_walk,
     candidates_from_shopee_dom_rows,
     candidates_from_shopee_hrefs,

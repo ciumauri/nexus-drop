@@ -1,7 +1,41 @@
-"""Parsers por marketplace — um módulo por canal."""
+"""Um adapter por marketplace (parsers/coletores HTML/JSON — sem rede nos parsers)."""
 
 from src.Application.Services.marketplace_spy.adapters.amazon_br import (
     collect_amazon_br_candidates_from_html,
 )
+from src.Application.Services.marketplace_spy.adapters.magalu_br import (
+    candidates_from_magalu_walk,
+    magalu_next_from_html,
+    magalu_walk_legacy,
+    parse_magalu_next_any_products,
+    parse_magalu_next_products,
+    parse_magalu_product_links_html,
+)
+from src.Application.Services.marketplace_spy.adapters.meli_br import (
+    candidates_from_meli_search_json,
+    parse_meli_lista_html,
+)
+from src.Application.Services.marketplace_spy.adapters.shopee_br import (
+    candidates_from_shopee_dom_rows,
+    candidates_from_shopee_hrefs,
+    candidates_from_shopee_search_items_json,
+    parse_shopee_search_html,
+    shopee_br_product_url,
+)
 
-__all__ = ["collect_amazon_br_candidates_from_html"]
+__all__ = [
+    "collect_amazon_br_candidates_from_html",
+    "candidates_from_magalu_walk",
+    "candidates_from_meli_search_json",
+    "candidates_from_shopee_dom_rows",
+    "candidates_from_shopee_hrefs",
+    "candidates_from_shopee_search_items_json",
+    "magalu_next_from_html",
+    "magalu_walk_legacy",
+    "parse_magalu_next_any_products",
+    "parse_magalu_next_products",
+    "parse_magalu_product_links_html",
+    "parse_meli_lista_html",
+    "parse_shopee_search_html",
+    "shopee_br_product_url",
+]
