@@ -426,6 +426,25 @@ def _normalize_admin_mining_jobs(raw: List[str]) -> List[str]:
     return out
 
 
+def _admin_mining_sync_message(jobs: List[str]) -> str:
+    """Texto curto alinhado com os blocos não nulos na resposta JSON."""
+    has_spy = "marketplace_spy" in jobs
+    has_ali = "aliexpress" in jobs
+    if has_spy and has_ali:
+        return "Mineração executada no servidor. Detalhe nos blocos `marketplace_spy` e `aliexpress`."
+    if has_spy:
+        return (
+            "Mineração executada no servidor (só radar AM-3). "
+            "Detalhe em `marketplace_spy`; `aliexpress` não foi pedido neste pedido."
+        )
+    if has_ali:
+        return (
+            "Mineração executada no servidor (só AM-2 AliExpress). "
+            "Detalhe em `aliexpress`; `marketplace_spy` não foi pedido neste pedido."
+        )
+    return "Mineração executada no servidor."
+
+
 def _merged_integration_settings(
     platform: str,
     prev_settings: Dict[str, Any],
@@ -1197,7 +1216,7 @@ def tenant_admin_mining_execute_sync(
         jobs=list(jobs),
         marketplace_spy=spy_out,
         aliexpress=ali_out,
-        message="Mineração executada no servidor. Vê `marketplace_spy` / `aliexpress` para detalhe.",
+        message=_admin_mining_sync_message(list(jobs)),
     )
 
 
