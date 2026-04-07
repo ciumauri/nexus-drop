@@ -212,7 +212,15 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "str",
         "",
         "URL real AM-2 (stub)",
-        "Com AM-2 ainda sem SKU, o job grava este link na vitrine (ex. item em aliexpress.com). Vazio = homepage.",
+        "Só usado se «Persistir stub AM-2» estiver ligado: link gravado na vitrine (ex. item AliExpress). Vazio = homepage.",
+        "Mineração",
+    ),
+    (
+        "NEXUS_AM2_STUB_PERSIST",
+        "bool",
+        False,
+        "Persistir stub AM-2 (1 produto demo)",
+        "Quando ligado, cada tick AM-2 insere/atualiza dedup um produto com source aliexpress_stub (URL em NEXUS_AM2_STUB_LISTING_URL ou homepage). Por defeito desligado.",
         "Mineração",
     ),
     (

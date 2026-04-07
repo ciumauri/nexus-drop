@@ -10,7 +10,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
-from src.Infrastructure.Config.runtime_settings import get_runtime_str
+from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_str
 
 logger = logging.getLogger(__name__)
 
@@ -30,16 +30,37 @@ def run_aliexpress_mining_scan_stub(requester_user_id: Optional[str] = None) -> 
     logger.info(
         "aliexpress_mining_scan_stub: ingest desativado — definir pipeline AM-2 (API/scraper)"
     )
+    listing = _am2_stub_external_url()
+    persist_demo = get_runtime_bool("NEXUS_AM2_STUB_PERSIST", default=False)
+    base_msg = (
+        "AM-2 ainda sem extração de SKU no código. Por defeito não se grava produto na vitrine; "
+        "define NEXUS_AM2_STUB_PERSIST=true (env ou admin) para inserir uma linha demo com "
+        f"NEXUS_AM2_STUB_LISTING_URL ou, se vazio, {_DEFAULT_AM2_STUB_LISTING_URL}."
+    )
     out: Dict[str, Any] = {
         "status": "stub",
         "pipeline": "AM-2",
         "items_queued": 0,
-        "message": (
-            "AM-2 ainda sem extração de SKU; a vitrine grava com link real ao AliExpress "
-            f"(defeito {_DEFAULT_AM2_STUB_LISTING_URL} ou NEXUS_AM2_STUB_LISTING_URL para um item)."
-        ),
+        "message": base_msg,
     }
-    listing = _am2_stub_external_url()
+    if not persist_demo:
+        out.update(
+            {
+                "mining_persist": "skipped",
+                "stub_persist": "skipped",
+                "stub_persist_reason": "am2_stub_persist_off",
+                "mining_persist_hint": (
+                    "Defina NEXUS_AM2_STUB_PERSIST=true para voltar ao comportamento demo (1 produto por tick, "
+                    "respeitando dedup), ou NEXUS_MINING_ALIEXPRESS_DISABLED=true para saltar o job."
+                ),
+            }
+        )
+        return out
+
+    out["message"] = (
+        "AM-2 em modo demo: grava um produto stub por execução (dedup por URL). "
+        f"URL: {listing[:120]}{'…' if len(listing) > 120 else ''}"
+    )
     out.update(
         try_persist_stub_mined_product(
             source="aliexpress_stub",
