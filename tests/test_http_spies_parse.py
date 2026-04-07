@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from src.Application.Services.marketplace_spy.mining_page_parse import (
     candidates_from_meli_search_json,
+    parse_magalu_next_any_products,
     parse_magalu_next_products,
+    parse_magalu_product_links_html,
     parse_meli_lista_html,
 )
 
@@ -66,3 +68,40 @@ def test_magalu_next_products_path():
     assert c[0].listing_title == "Fone X"
     assert c[0].listing_url == "https://www.magazineluiza.com.br/fone-x/p/abc/ea"
     assert c[0].price_listing == 19.9
+
+
+def test_magalu_next_any_finds_nested_path():
+    nx = {
+        "props": {
+            "pageProps": {
+                "pageData": {
+                    "rows": [
+                        {
+                            "path": "/tv-4k/p/xyz/jk/aa",
+                            "description": "TV 4K",
+                            "price": {"bestPrice": 1999.0},
+                        }
+                    ]
+                }
+            }
+        }
+    }
+    c = parse_magalu_next_any_products(nx, limit=5)
+    assert len(c) == 1
+    assert c[0].listing_title == "TV 4K"
+    assert "/p/" in c[0].listing_url
+
+
+def test_magalu_product_links_html():
+    html = '<a href="https://www.magazineluiza.com.br/foo/p/1/jk/abc123.html">x</a>'
+    c = parse_magalu_product_links_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].listing_url.endswith(".html")
+    assert "/p/" in c[0].listing_url
+
+
+def test_meli_lista_produto_host():
+    html = '<a href="https://produto.mercadolivre.com.br/MLB-1234567890-fone-x">x</a>'
+    c = parse_meli_lista_html(html, limit=5)
+    assert len(c) == 1
+    assert "MLB-1234567890" in c[0].listing_url or "MLB1234567890" in (c[0].raw_metadata.get("meli_id") or "")

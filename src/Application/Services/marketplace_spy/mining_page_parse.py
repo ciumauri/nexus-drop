@@ -47,34 +47,55 @@ def candidates_from_meli_search_json(data: Dict[str, Any], lim: int) -> List[Mar
 
 
 def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
-    """Extrai anúncios da página lista do ML (polycard /p/MLB…)."""
+    """Extrai anúncios da lista ML: polycard /p/MLB…, produto.mercadolivre.com.br/MLB-…, aspas simples."""
     text = html.replace("&amp;", "&")
-    hrefs = re.findall(
-        r'href="(https://www\.mercadolivre\.com\.br/[^"]+/p/MLB\d+(?:#[^"]*)?)"',
+    raw_hrefs: List[str] = []
+    for pat in (
+        r'href="(https://www\.mercadolivre\.com\.br/[^"]+/p/MLB\d+[^"]*)',
+        r"href='(https://www\.mercadolivre\.com\.br/[^']+/p/MLB\d+[^']*)",
+        r'href="(https://produto\.mercadolivre\.com\.br/MLB-\d+[^"#]*)',
+        r"href='(https://produto\.mercadolivre\.com\.br/MLB-\d+[^'#]*)",
+    ):
+        raw_hrefs.extend(re.findall(pat, text, flags=re.I))
+    for m in re.finditer(
+        r"(https://produto\.mercadolivre\.com\.br/MLB-\d+)(?:[/?#\"'\s]|$)",
         text,
-    )
+        flags=re.I,
+    ):
+        raw_hrefs.append(m.group(1))
     seen: set[str] = set()
     out: List[MarketplaceTrendCandidate] = []
-    for raw in hrefs:
-        base = raw.split("#")[0].strip()
+    for raw in raw_hrefs:
+        frag = raw
+        base = raw.split("#")[0].strip().rstrip("\\")
         if base in seen:
             continue
         seen.add(base)
-        slug_m = re.search(r"mercadolivre\.com\.br/(.+)/p/(MLB\d+)\b", base)
-        slug = slug_m.group(1) if slug_m else "item"
-        title = unquote(slug.replace("-", " "))[:500]
-        wid_m = re.search(r"wid=(MLB\d+)", raw)
-        catalog_id = slug_m.group(2) if slug_m else ""
-        meli_id = wid_m.group(1) if wid_m else catalog_id
+        if re.search(r"/p/MLB\d+", base, re.I):
+            slug_m = re.search(r"mercadolivre\.com\.br/(.+)/p/(MLB\d+)\b", base, re.I)
+            slug = slug_m.group(1) if slug_m else "item"
+            title = unquote(slug.replace("-", " "))[:500]
+            wid_m = re.search(r"wid=(MLB\d+)", frag)
+            catalog_id = slug_m.group(2) if slug_m else ""
+            meli_id = wid_m.group(1) if wid_m else catalog_id
+        else:
+            im = re.search(r"/MLB-(\d+)(?:-([^/?#]+))?", base, re.I)
+            if im:
+                meli_id = f"MLB{im.group(1)}"
+                slug_t = (im.group(2) or "").replace("-", " ")
+                title = unquote(slug_t)[:500] if slug_t else f"MLB {im.group(1)}"
+            else:
+                meli_id = ""
+                title = "Mercado Livre"
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="meli_br",
-                listing_title=title,
+                listing_title=title or "Mercado Livre",
                 listing_url=base,
                 price_listing=None,
                 currency_listing="BRL",
                 is_trending=True,
-                raw_metadata={"meli_id": meli_id or catalog_id, "source": "lista_html"},
+                raw_metadata={"meli_id": meli_id, "source": "lista_html"},
             )
         )
         if len(out) >= limit:
@@ -133,6 +154,116 @@ def parse_magalu_next_products(nx: Dict[str, Any], *, limit: int) -> List[Market
                 raw_metadata={"magalu_id": pid} if pid else {},
             )
         )
+    return out
+
+
+def parse_magalu_next_any_products(nx: Dict[str, Any], *, limit: int) -> List[MarketplaceTrendCandidate]:
+    """Busca em `__NEXT_DATA__` páginas que não usam `data.search.products` (ex.: mais-vendidos)."""
+    direct = parse_magalu_next_products(nx, limit=limit)
+    if direct:
+        return direct
+    hits: List[Dict[str, Any]] = []
+
+    def _walk(o: Any, depth: int) -> None:
+        if depth > 22 or len(hits) >= limit * 6:
+            return
+        if isinstance(o, dict):
+            path = o.get("path")
+            if isinstance(path, str) and path.startswith("/") and "/p/" in path:
+                title = (
+                    (o.get("description") or o.get("title") or o.get("name") or "").strip()
+                )
+                if title or len(path) > 12:
+                    hits.append(o)
+            for v in o.values():
+                _walk(v, depth + 1)
+        elif isinstance(o, list):
+            for v in o:
+                _walk(v, depth + 1)
+
+    _walk(nx.get("props", {}), 0)
+    seen_path: set[str] = set()
+    uniq: List[Dict[str, Any]] = []
+    for h in hits:
+        p = (h.get("path") or "").strip()
+        if not p or p in seen_path:
+            continue
+        seen_path.add(p)
+        uniq.append(h)
+        if len(uniq) >= limit:
+            break
+    base_host = "https://www.magazineluiza.com.br"
+    out: List[MarketplaceTrendCandidate] = []
+    for p in uniq[:limit]:
+        path = (p.get("path") or "").strip()
+        if not path.startswith("/"):
+            path = "/" + path
+        title = (p.get("description") or p.get("title") or p.get("name") or path).strip()[:500]
+        url = base_host + path.split("?")[0]
+        pl: float | None = None
+        price_block = p.get("price")
+        if isinstance(price_block, dict):
+            for key in ("bestPrice", "price", "fullPrice"):
+                rawp = price_block.get(key)
+                if rawp is None:
+                    continue
+                try:
+                    pl = float(rawp)
+                    break
+                except (TypeError, ValueError):
+                    try:
+                        pl = float(str(rawp).replace(",", "."))
+                        break
+                    except (TypeError, ValueError):
+                        continue
+        pid = str(p.get("id", "") or "")
+        out.append(
+            MarketplaceTrendCandidate(
+                channel_id="magalu_br",
+                listing_title=title,
+                listing_url=url,
+                price_listing=pl,
+                currency_listing="BRL",
+                is_trending=True,
+                raw_metadata={"magalu_id": pid} if pid else {},
+            )
+        )
+    return out
+
+
+def parse_magalu_product_links_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
+    """Fallback quando `__NEXT_DATA__` não traz lista (CSR / anti-bot leve)."""
+    urls = re.findall(
+        r"https://www\.magazineluiza\.com\.br[^\"'\\s<>?]+?\.html",
+        html.replace("\\u002F", "/").replace("\\/", "/"),
+        flags=re.I,
+    )
+    seen: set[str] = set()
+    out: List[MarketplaceTrendCandidate] = []
+    for raw in urls:
+        u = unquote(raw.split("#")[0].strip())
+        low = u.lower()
+        if any(x in low for x in ("/ajuda", "/login", "/institucional", "/atendimento", "/black-friday")):
+            continue
+        if "/p/" not in u and "/jk/" not in u:
+            continue
+        if u in seen:
+            continue
+        seen.add(u)
+        slug = u.rsplit("/", 1)[-1].replace(".html", "").replace("-", " ")[:500]
+        out.append(
+            MarketplaceTrendCandidate(
+                channel_id="magalu_br",
+                listing_title=slug or "Magazine Luiza",
+                listing_url=u,
+                price_listing=None,
+                currency_listing="BRL",
+                is_trending=True,
+                raw_metadata={"source": "html_href"},
+            )
+        )
+        if len(out) >= limit:
+            break
     return out
 
 
@@ -219,16 +350,22 @@ def candidates_from_shopee_search_items_json(data: Dict[str, Any], lim: int) -> 
     for row in items[:lim]:
         if not isinstance(row, dict):
             continue
+        if "item" in row and isinstance(row["item"], dict) and "item_basic" not in row:
+            row = row["item"]
         basic = row.get("item_basic") or row
         iid = basic.get("itemid") or basic.get("item_id")
         sid = basic.get("shopid") or basic.get("shop_id")
         name = (basic.get("name") or "").strip() or "Shopee item"
         raw_price = basic.get("price") or basic.get("price_min")
         sold = basic.get("sold") or basic.get("historical_sold")
-        try:
-            pl = float(raw_price) / 100_000.0 if raw_price is not None else None
-        except (TypeError, ValueError):
-            pl = None
+        pl: float | None = None
+        if raw_price is not None:
+            try:
+                rp = float(raw_price)
+                # API costuma enviar em unidades mínimas (×100000); valores baixos ≈ já em reais.
+                pl = (rp / 100_000.0) if rp >= 1000 else rp
+            except (TypeError, ValueError):
+                pl = None
         try:
             isold = int(sold) if sold is not None else None
         except (TypeError, ValueError):

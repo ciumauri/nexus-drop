@@ -283,8 +283,8 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "NEXUS_SPY_MELI_QUERY",
         "str",
         "celulares-telefones",
-        "Slug categoria Meli (lista mais vendidos)",
-        "Com URL vazia: lista.mercadolivre.com.br/{slug}/mais-vendidos.",
+        "Slug categoria Meli (fallback de URL)",
+        "Só usado se as URLs nacionais «mais vendidos» não devolverem links.",
         "Mineração",
     ),
     (
@@ -292,7 +292,7 @@ _RUNTIME_DEFS_RAW: Tuple[Tuple[str, str, Any, str, str, str], ...] = (
         "str",
         "",
         "URL lista Mercado Livre (override)",
-        "Vazio = …/{slug}/mais-vendidos a partir do slug acima.",
+        "Vazio = tenta produtos-mais-vendidos, /mais-vendidos, depois slug/mais-vendidos e slug.",
         "Mineração",
     ),
     (

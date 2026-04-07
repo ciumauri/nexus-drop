@@ -16,7 +16,8 @@ from src.Application.Services.marketplace_spy.mining_page_parse import (
     magalu_next_from_html,
     magalu_walk_legacy,
     parse_amazon_search_asin_html,
-    parse_magalu_next_products,
+    parse_magalu_next_any_products,
+    parse_magalu_product_links_html,
     parse_meli_lista_html,
     parse_shopee_search_html,
 )
@@ -59,20 +60,61 @@ def _new_context(browser: Any, **extra: Any) -> Any:
     return browser.new_context(**kwargs)
 
 
+def _meli_list_urls_to_try() -> List[str]:
+    """Ordem: override → páginas nacionais «mais vendidos» → slug configurável → lista categoria."""
+    custom = get_runtime_str("NEXUS_SPY_MELI_LISTA_URL", "").strip()
+    if custom:
+        return [custom]
+    slug = _meli_list_slug()
+    return [
+        "https://lista.mercadolivre.com.br/produtos-mais-vendidos",
+        "https://www.mercadolivre.com.br/mais-vendidos",
+        f"https://lista.mercadolivre.com.br/{slug}/mais-vendidos",
+        f"https://lista.mercadolivre.com.br/{slug}",
+    ]
+
+
+def _scroll_page_lazy(page: Any, steps: int = 5, pause_ms: int = 700) -> None:
+    for _ in range(steps):
+        try:
+            page.evaluate("window.scrollBy(0, 1200)")
+        except Exception:
+            break
+        page.wait_for_timeout(pause_ms)
+
+
 def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
-    lista_url = get_runtime_str("NEXUS_SPY_MELI_LISTA_URL", "").strip()
-    if not lista_url:
-        lista_url = f"https://lista.mercadolivre.com.br/{_meli_list_slug()}/mais-vendidos"
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
-        page.goto(lista_url, wait_until="domcontentloaded", timeout=timeout_ms)
-        page.wait_for_timeout(2500)
-        html = page.content()
-        got = parse_meli_lista_html(html, limit=lim)
-        if got:
-            logger.info("playwright meli_br: lista devolveu %s candidatos", len(got))
-        return got
+        for lista_url in _meli_list_urls_to_try():
+            try:
+                page.goto(lista_url, wait_until="load", timeout=timeout_ms)
+            except Exception as nav_e:
+                logger.info("playwright meli_br: goto %s — %s", lista_url, nav_e)
+                continue
+            page.wait_for_timeout(2000)
+            try:
+                page.wait_for_selector(
+                    'a[href*="/p/MLB"], a[href*="MLB-"], a[href*="mercadolivre.com.br"]',
+                    timeout=min(12000, max(4000, timeout_ms // 4)),
+                )
+            except Exception:
+                pass
+            _scroll_page_lazy(page, steps=5, pause_ms=650)
+            page.wait_for_timeout(1200)
+            html = page.content()
+            got = parse_meli_lista_html(html, limit=lim)
+            if got:
+                logger.info(
+                    "playwright meli_br: %s candidatos (%s)",
+                    len(got),
+                    lista_url.split("?")[0][:72],
+                )
+                return got
+            logger.info("playwright meli_br: 0 candidatos em %s — tenta URL seguinte", lista_url[:80])
+        logger.warning("playwright meli_br: esgotadas URLs de lista; rever NEXUS_SPY_MELI_LISTA_URL ou slug")
+        return []
     except Exception as e:
         logger.warning("playwright meli_br: %s", e)
         return []
@@ -92,6 +134,12 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
         },
     )
     page = ctx.new_page()
+    try:
+        page.add_init_script(
+            "try { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); } catch (e) {}"
+        )
+    except Exception:
+        pass
     api_bodies: List[Dict[str, Any]] = []
 
     def _on_response(response: Any) -> None:
@@ -113,9 +161,18 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
                 return
             if not isinstance(items[0], dict):
                 return
-            if "item_basic" not in items[0] and "itemid" not in items[0] and "item_id" not in items[0]:
+            r0 = items[0]
+            if "item_basic" in r0:
+                api_bodies.append(j)
                 return
-            api_bodies.append(j)
+            if isinstance(r0.get("item"), dict) and (
+                r0["item"].get("itemid") is not None or r0["item"].get("item_id") is not None
+            ):
+                api_bodies.append(j)
+                return
+            if r0.get("itemid") is not None or r0.get("item_id") is not None:
+                api_bodies.append(j)
+                return
         except Exception:
             pass
 
@@ -233,17 +290,26 @@ def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-        page.wait_for_timeout(2500)
+        page.goto(url, wait_until="load", timeout=timeout_ms)
+        page.wait_for_timeout(2000)
+        _scroll_page_lazy(page, steps=6, pause_ms=550)
+        page.wait_for_timeout(1200)
         html = page.content()
         nx = magalu_next_from_html(html)
-        if not nx:
-            return []
-        direct = parse_magalu_next_products(nx, limit=lim)
-        if direct:
-            return direct
-        raw_list = magalu_walk_legacy(nx)
-        return candidates_from_magalu_walk(raw_list, limit=lim)
+        if nx:
+            got = parse_magalu_next_any_products(nx, limit=lim)
+            if got:
+                logger.info("playwright magalu_br: __NEXT_DATA__ devolveu %s candidatos", len(got))
+                return got
+            raw_list = magalu_walk_legacy(nx)
+            got = candidates_from_magalu_walk(raw_list, limit=lim)
+            if got:
+                logger.info("playwright magalu_br: walk legacy devolveu %s candidatos", len(got))
+                return got
+        got = parse_magalu_product_links_html(html, limit=lim)
+        if got:
+            logger.info("playwright magalu_br: regex HTML devolveu %s candidatos", len(got))
+        return got
     except Exception as e:
         logger.warning("playwright magalu_br: %s", e)
         return []
@@ -276,7 +342,12 @@ def collect_all_channels_playwright(channel_ids: Set[str]) -> Dict[str, List[Mar
             logger.info("playwright: ENABLE_PROXY ativo — contextos usam proxy de CUSTOM_PROXIES")
         browser = p.chromium.launch(
             headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+            args=[
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+                "--disable-blink-features=AutomationControlled",
+            ],
         )
         try:
             for pid in sorted(channel_ids):
