@@ -39,9 +39,10 @@ def _timeout_ms() -> int:
 
 
 def _meli_list_slug() -> str:
-    q = get_runtime_str("NEXUS_SPY_MELI_QUERY", "celular").strip().lower()
-    s = re.sub(r"[^a-z0-9]+", "-", q).strip("-")
-    return s or "celular"
+    """Slug do segmento de URL lista.mercadolivre.com.br/{slug}/mais-vendidos."""
+    q = get_runtime_str("NEXUS_SPY_MELI_QUERY", "celulares-telefones").strip().lower()
+    s = re.sub(r"[^a-z0-9-]+", "-", q).strip("-")
+    return s or "celulares-telefones"
 
 
 def _new_context(browser: Any, **extra: Any) -> Any:
@@ -61,7 +62,7 @@ def _new_context(browser: Any, **extra: Any) -> Any:
 def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
     lista_url = get_runtime_str("NEXUS_SPY_MELI_LISTA_URL", "").strip()
     if not lista_url:
-        lista_url = f"https://lista.mercadolivre.com.br/{_meli_list_slug()}"
+        lista_url = f"https://lista.mercadolivre.com.br/{_meli_list_slug()}/mais-vendidos"
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
@@ -80,8 +81,8 @@ def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTr
 
 
 def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
-    kw = get_runtime_str("NEXUS_SPY_SHOPEE_QUERY", "fone bluetooth").strip() or "fone bluetooth"
-    url = f"https://shopee.com.br/search?keyword={quote_plus(kw)}"
+    kw = get_runtime_str("NEXUS_SPY_SHOPEE_QUERY", "").strip() or "celular"
+    url = f"https://shopee.com.br/search?keyword={quote_plus(kw)}&sortBy=sales"
     ctx = _new_context(
         browser,
         viewport={"width": 1280, "height": 900},
@@ -198,8 +199,14 @@ def _collect_shopee(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
 
 
 def _collect_amazon(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
-    q = get_runtime_str("NEXUS_SPY_AMAZON_QUERY", "fone bluetooth").strip() or "fone bluetooth"
-    url = f"https://www.amazon.com.br/s?k={quote_plus(q)}"
+    custom = get_runtime_str("NEXUS_SPY_AMAZON_URL", "").strip()
+    q = get_runtime_str("NEXUS_SPY_AMAZON_QUERY", "").strip()
+    if custom:
+        url = custom
+    elif q:
+        url = f"https://www.amazon.com.br/s?k={quote_plus(q)}&s=exact-aware-popularity-rank"
+    else:
+        url = "https://www.amazon.com.br/gp/bestsellers/"
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
@@ -215,8 +222,14 @@ def _collect_amazon(browser: Any, lim: int, timeout_ms: int) -> List[Marketplace
 
 
 def _collect_magalu(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
-    q = get_runtime_str("NEXUS_SPY_MAGALU_QUERY", "fone bluetooth").strip() or "fone bluetooth"
-    url = f"https://www.magazineluiza.com.br/busca/{quote_plus(q)}"
+    custom = get_runtime_str("NEXUS_SPY_MAGALU_URL", "").strip()
+    q = get_runtime_str("NEXUS_SPY_MAGALU_QUERY", "").strip()
+    if custom:
+        url = custom
+    elif q:
+        url = f"https://www.magazineluiza.com.br/busca/{quote_plus(q)}"
+    else:
+        url = "https://www.magazineluiza.com.br/mais-vendidos/"
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
