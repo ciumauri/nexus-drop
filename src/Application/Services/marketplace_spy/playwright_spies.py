@@ -161,13 +161,41 @@ def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTr
     ctx = _new_context(browser)
     page = ctx.new_page()
     try:
+        try:
+            page.add_init_script(
+                "try { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); } catch (e) {}"
+            )
+        except Exception:
+            pass
         for lista_url in _meli_list_urls_to_try():
-            try:
-                page.goto(lista_url, wait_until="load", timeout=timeout_ms)
-            except Exception as nav_e:
-                logger.info("playwright meli_br: goto %s — %s", lista_url, nav_e)
+            navigated = False
+            for wait_until in ("load", "domcontentloaded"):
+                try:
+                    page.goto(lista_url, wait_until=wait_until, timeout=timeout_ms)
+                    navigated = True
+                    break
+                except Exception as nav_e:
+                    logger.info(
+                        "playwright meli_br: goto %s wait=%s — %s",
+                        lista_url[:88],
+                        wait_until,
+                        nav_e,
+                    )
+            if not navigated:
                 continue
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(1200)
+            try:
+                page.wait_for_function(
+                    r"""() => {
+                      const h = document.documentElement.innerHTML || '';
+                      return /\/p\/MLB\d+/i.test(h)
+                        || /produto\.mercadolivre\.com\.br\/MLB-\d+/i.test(h);
+                    }""",
+                    timeout=min(22_000, max(7000, int(timeout_ms * 0.5))),
+                )
+            except Exception:
+                pass
+            page.wait_for_timeout(800)
             _meli_dismiss_cookies(page)
             try:
                 page.wait_for_selector(
@@ -572,6 +600,20 @@ _COLLECTORS = {
 }
 
 
+def _playwright_channel_order(channel_ids: Set[str]) -> List[str]:
+    """ML e Shopee antes de Amazon/Magalu: no mesmo browser, sites pesados podem atrasar ou
+    endurecer respostas para o domínio seguinte; ordem alfabética não é requisito funcional."""
+    preferred = ("meli_br", "shopee_br", "amazon_com_br", "magalu_br")
+    out: List[str] = []
+    for p in preferred:
+        if p in channel_ids:
+            out.append(p)
+    for p in sorted(channel_ids):
+        if p not in out:
+            out.append(p)
+    return out
+
+
 def collect_all_channels_playwright(channel_ids: Set[str]) -> Dict[str, List[MarketplaceTrendCandidate]]:
     """Abre um Chromium e percorre só os canais pedidos."""
     try:
@@ -597,7 +639,7 @@ def collect_all_channels_playwright(channel_ids: Set[str]) -> Dict[str, List[Mar
             ],
         )
         try:
-            for pid in sorted(channel_ids):
+            for pid in _playwright_channel_order(channel_ids):
                 fn = _COLLECTORS.get(pid)
                 if fn is None:
                     continue
