@@ -144,6 +144,56 @@ def test_meli_lista_html_ld_json_graph():
     assert c[0].price_listing == 99.9
 
 
+def test_meli_lista_dom_fallback_when_ld_missing_price():
+    """Grid com poly-card e andes-money-amount, sem offers.price no JSON-LD."""
+    html = """
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"Product","name":"Fone X","offers":{
+        "url":"https://www.mercadolivre.com.br/fone-x/p/MLB111",
+        "priceCurrency":"BRL"
+      }}
+    ]}
+    </script>
+    <div class="andes-card poly-card poly-card--CORE">
+    <a href="https://www.mercadolivre.com.br/fone-x/p/MLB111#polycard_client=search">Fone</a>
+    <div class="poly-component__price">
+    <span role="img" aria-label="876 reais com 67 centavos"></span>
+    </div>
+    <div class="poly-component__shipping">x</div>
+    </div>
+    """
+    c = parse_meli_lista_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].price_listing == 876.67
+    assert c[0].raw_metadata.get("ml_price_source") == "dom"
+
+
+def test_meli_lista_ld_json_price_wins_over_dom():
+    """Schema.org com preço continua canónico; não sobrescrever com DOM."""
+    html = """
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"Product","name":"Fone X","offers":{
+        "url":"https://www.mercadolivre.com.br/fone-x/p/MLB111",
+        "price": 99.9,
+        "priceCurrency": "BRL"
+      }}
+    ]}
+    </script>
+    <a href="https://www.mercadolivre.com.br/fone-x/p/MLB111#x">
+    <div class="poly-component__price">
+    <span aria-label="876 reais com 67 centavos"></span>
+    </div>
+    <div class="poly-component__shipping"></div>
+    </a>
+    """
+    c = parse_meli_lista_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].price_listing == 99.9
+    assert c[0].raw_metadata.get("ml_price_source") is None
+
+
 def test_magalu_next_products_path():
     nx = {
         "props": {

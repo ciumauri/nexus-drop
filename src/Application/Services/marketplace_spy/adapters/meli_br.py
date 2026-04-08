@@ -150,6 +150,61 @@ def _meli_price_for_listing_url(base: str, prices: Dict[str, float]) -> float | 
     return None
 
 
+def _meli_dom_price_near_listing_href(html: str, listing_base: str) -> float | None:
+    """Se o Schema.org não trouxe `offers.price`, lê o poly-card (andes-money-amount / aria-label).
+
+    Evita `cost_usd` = stub (9.99) quando o ML entrega HTML de resultados sem JSON-LD completo
+    ou com mapa de preços desalinhado, mas o grid ainda mostra R$ no DOM.
+    """
+    base = listing_base.split("#")[0].strip()
+    pos = -1
+    for prefix in (f'href="{base}', f"href='{base}"):
+        pos = html.find(prefix)
+        if pos >= 0:
+            break
+    if pos < 0:
+        return None
+    window = html[pos : pos + 6500]
+    best: float | None = None
+    for m in re.finditer(
+        r'aria-label="[^"]*?(\d+)\s+reais\s+com\s+(\d+)\s+centavos"',
+        window,
+        re.I,
+    ):
+        v = int(m.group(1)) + int(m.group(2)) / 100.0
+        best = v if best is None else max(best, v)
+    if best is not None:
+        return best
+    ag = re.search(r'aria-label="Agora:\s*(\d+)\s+reais"', window, re.I)
+    if ag:
+        return float(ag.group(1))
+    cur = re.search(
+        r'poly-price__current(.{0,1200}?)(?:</div>|</span></div>)',
+        window,
+        re.DOTALL | re.I,
+    )
+    sub = cur.group(1) if cur else window
+    frac_m = re.search(
+        r'andes-money-amount__fraction"[^>]*>([\d.]+)</span>',
+        sub,
+        re.I,
+    )
+    if not frac_m:
+        return None
+    try:
+        whole = float(frac_m.group(1).replace(".", "").replace(",", ""))
+    except ValueError:
+        return None
+    cents_m = re.search(
+        r'andes-money-amount__cents"[^>]*>(\d+)</span>',
+        sub,
+        re.I,
+    )
+    if cents_m:
+        whole += int(cents_m.group(1)) / 100.0
+    return whole if whole > 0 else None
+
+
 def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
     """Extrai anúncios da lista ML: hrefs, JSON-LD Product/offers.url, produto.mercadolivre…/MLB-…"""
     text = html.replace("&amp;", "&")
@@ -194,6 +249,12 @@ def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCand
                 meli_id = ""
                 title = "Mercado Livre"
         pl_meli = _meli_price_for_listing_url(base, ld_prices)
+        meta: Dict[str, Any] = {"meli_id": meli_id, "source": "lista_html"}
+        if pl_meli is None and re.search(r"/p/MLB\d+", base, re.I):
+            dom_p = _meli_dom_price_near_listing_href(text, base)
+            if dom_p is not None:
+                pl_meli = dom_p
+                meta["ml_price_source"] = "dom"
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="meli_br",
@@ -202,7 +263,7 @@ def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCand
                 price_listing=pl_meli,
                 currency_listing="BRL",
                 is_trending=True,
-                raw_metadata={"meli_id": meli_id, "source": "lista_html"},
+                raw_metadata=meta,
             )
         )
         if len(out) >= limit:
