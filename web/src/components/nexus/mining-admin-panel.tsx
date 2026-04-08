@@ -44,9 +44,42 @@ const miningDemo = cn(
   "dark:bg-amber-500 dark:hover:bg-amber-400",
 );
 
+/** Um botão por marketplace AM-3 (cor + fila distinta para não misturar com o radar completo). */
+const am3PerChannelSync = {
+  meli_br: cn(miningBtn, "bg-orange-700 text-white hover:bg-orange-600 focus-visible:ring-orange-500"),
+  shopee_br: cn(miningBtn, "bg-rose-700 text-white hover:bg-rose-600 focus-visible:ring-rose-500"),
+  amazon_com_br: cn(miningBtn, "bg-amber-800 text-white hover:bg-amber-700 focus-visible:ring-amber-600"),
+  magalu_br: cn(miningBtn, "bg-blue-800 text-white hover:bg-blue-700 focus-visible:ring-blue-600"),
+} as const;
+
+const am3PerChannelQueue = {
+  meli_br: cn(miningBtn, "bg-orange-900/90 text-white hover:bg-orange-800 focus-visible:ring-orange-600"),
+  shopee_br: cn(miningBtn, "bg-rose-900/90 text-white hover:bg-rose-800 focus-visible:ring-rose-600"),
+  amazon_com_br: cn(miningBtn, "bg-amber-950 text-white hover:bg-amber-900 focus-visible:ring-amber-700"),
+  magalu_br: cn(miningBtn, "bg-blue-950 text-white hover:bg-blue-900 focus-visible:ring-blue-700"),
+} as const;
+
+const AM3_CHANNEL_ROWS: { id: keyof typeof am3PerChannelSync; label: string }[] = [
+  { id: "meli_br", label: "Mercado Livre" },
+  { id: "shopee_br", label: "Shopee BR" },
+  { id: "amazon_com_br", label: "Amazon BR" },
+  { id: "magalu_br", label: "Magazine Luiza" },
+];
+
 type Props = {
   userId: string;
 };
+
+function miningRequestBody(
+  jobs: ("aliexpress" | "marketplace_spy")[],
+  spyChannelIds?: string[],
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { jobs };
+  if (spyChannelIds && spyChannelIds.length > 0) {
+    body.spy_channel_ids = spyChannelIds;
+  }
+  return body;
+}
 
 /**
  * Ações de mineração (síncrono, Celery, seed demo). Parâmetros NEXUS_* ficam no separador Configuração.
@@ -62,7 +95,7 @@ export function MiningAdminPanel({ userId }: Props) {
   const [seedDemoFeedback, setSeedDemoFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function enqueueMining(jobs: ("aliexpress" | "marketplace_spy")[]) {
+  async function enqueueMining(jobs: ("aliexpress" | "marketplace_spy")[], spyChannelIds?: string[]) {
     setMiningBusy(true);
     setMiningFeedback(null);
     setError(null);
@@ -71,7 +104,7 @@ export function MiningAdminPanel({ userId }: Props) {
       const res = await fetch(`/api/nexus/tenant/admin/mining/run?${uidQ}`, {
         method: "POST",
         headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({ jobs }),
+        body: JSON.stringify(miningRequestBody(jobs, spyChannelIds)),
       });
       const text = await res.text();
       if (!res.ok) {
@@ -93,7 +126,7 @@ export function MiningAdminPanel({ userId }: Props) {
     }
   }
 
-  async function executeSyncMining(jobs: ("aliexpress" | "marketplace_spy")[]) {
+  async function executeSyncMining(jobs: ("aliexpress" | "marketplace_spy")[], spyChannelIds?: string[]) {
     setSyncBusy(true);
     setSyncFeedback(null);
     setError(null);
@@ -102,7 +135,7 @@ export function MiningAdminPanel({ userId }: Props) {
       const res = await fetch(`/api/nexus/tenant/admin/mining/execute-sync?${uidQ}`, {
         method: "POST",
         headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify({ jobs }),
+        body: JSON.stringify(miningRequestBody(jobs, spyChannelIds)),
       });
       const text = await res.text();
       if (!res.ok) {
@@ -215,6 +248,45 @@ export function MiningAdminPanel({ userId }: Props) {
               Só AM-2 agora
             </Button>
           </div>
+
+          <div className="space-y-2 rounded-md border border-dashed border-border bg-muted/30 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
+              AM-3 por marketplace (só um canal)
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Corres só Playwright/stub desse site — útil para isolar Mercado Livre, Shopee, etc., sem misturar
+              com os outros no mesmo tick.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {AM3_CHANNEL_ROWS.map((ch) => (
+                <Button
+                  key={`sync-${ch.id}`}
+                  type="button"
+                  variant="default"
+                  className={cn(am3PerChannelSync[ch.id], "min-h-9 h-9 px-3 text-xs")}
+                  disabled={syncBusy || miningBusy || seedDemoBusy}
+                  onClick={() => void executeSyncMining(["marketplace_spy"], [ch.id])}
+                >
+                  {ch.label} — agora
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {AM3_CHANNEL_ROWS.map((ch) => (
+                <Button
+                  key={`q-${ch.id}`}
+                  type="button"
+                  variant="default"
+                  className={cn(am3PerChannelQueue[ch.id], "min-h-9 h-9 px-3 text-xs")}
+                  disabled={miningBusy || syncBusy}
+                  onClick={() => void enqueueMining(["marketplace_spy"], [ch.id])}
+                >
+                  {ch.label} — fila
+                </Button>
+              ))}
+            </div>
+          </div>
+
           {syncBusy ? <p className="text-xs text-muted-foreground">A executar mineração…</p> : null}
           {syncFeedback ? (
             <pre className="max-h-64 overflow-auto text-xs whitespace-pre-wrap rounded-md bg-muted p-3 font-mono">

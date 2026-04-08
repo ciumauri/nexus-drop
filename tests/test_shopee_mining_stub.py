@@ -7,6 +7,9 @@ def test_multi_spy_tick_returns_aggregated_channels():
     out = run_shopee_mining_scan_stub()
     assert out["status"] == "ok"
     assert out["strategy"] == "multi_marketplace_spy"
+    assert out.get("spy_scope") == "all"
+    assert isinstance(out.get("spy_channels_run"), list)
+    assert len(out["spy_channels_run"]) == 4
     assert "channels" in out
     for pid in ("meli_br", "shopee_br", "amazon_com_br", "magalu_br"):
         assert pid in out["channels"]

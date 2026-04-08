@@ -123,16 +123,34 @@ def _emit_spy_tick_activity(
     )
 
 
-def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, Any]:
+def run_marketplace_spy_tick(
+    requester_user_id: str | None = None,
+    *,
+    spy_channel_ids: List[str] | None = None,
+) -> Dict[str, Any]:
     """
     Radar de demanda em N marketplaces; persistência na vitrine pública (produtos sem `user_id`),
     salvo modo legado (`NEXUS_MINING_PRIVATE_ASSIGN_ONLY` + ASSIGN ou `requester_user_id` no execute-sync)
     ou stub persist em testes.
+
+    ``spy_channel_ids``: subset de ids do registry (ex. ``meli_br``). ``None`` ou lista vazia = todos os
+    canais ainda permitidos por ``NEXUS_MARKETPLACE_SPY_CHANNELS``.
     """
     per_channel: Dict[str, Any] = {}
     by_pid: Dict[str, List[MarketplaceTrendCandidate]] = {}
 
-    providers = list(iter_enabled_marketplace_spies())
+    all_providers = list(iter_enabled_marketplace_spies())
+    wanted: set[str] | None = None
+    if spy_channel_ids:
+        wanted = {x.strip().lower() for x in spy_channel_ids if (x or "").strip()}
+    if wanted:
+        providers = [p for p in all_providers if p.provider_id in wanted]
+    else:
+        providers = list(all_providers)
+
+    spy_scope: str = "channels" if wanted else "all"
+    spy_channels_run = [p.provider_id for p in providers]
+
     stub_mode = marketplace_spy_mode_is_stub()
 
     if stub_mode:
@@ -198,6 +216,8 @@ def run_marketplace_spy_tick(requester_user_id: str | None = None) -> Dict[str, 
         "status": "ok",
         "strategy": "multi_marketplace_spy",
         "spy_mode": "stub" if stub_mode else "playwright",
+        "spy_scope": spy_scope,
+        "spy_channels_run": spy_channels_run,
         "channels": per_channel,
         "candidates_total": len(merged),
         "max_persists_per_tick": persist_cap,

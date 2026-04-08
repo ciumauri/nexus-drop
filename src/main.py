@@ -372,6 +372,13 @@ class AdminMiningRunBody(BaseModel):
         default_factory=list,
         description="marketplace_spy (AM-3, demanda) e aliexpress (AM-2, fonte). Lista vazia = ambos, ordem reversa.",
     )
+    spy_channel_ids: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Só com jobs que incluem marketplace_spy. Subconjunto: meli_br, shopee_br, amazon_com_br, magalu_br. "
+            "Omitido ou vazio = todos os canais permitidos por NEXUS_MARKETPLACE_SPY_CHANNELS."
+        ),
+    )
 
 
 class AdminMiningRunTaskOut(BaseModel):
@@ -404,6 +411,39 @@ class AdminMiningSeedDemoResponse(BaseModel):
     product_ids: List[int]
     opportunity_ids: List[int]
     message: str
+
+
+def _validate_admin_spy_channel_ids(
+    spy_channel_ids: Optional[List[str]],
+    jobs: List[str],
+) -> Optional[List[str]]:
+    """Normaliza e valida ids do registry AM-3; ``None`` = sem filtro (todos os habilitados)."""
+    if not spy_channel_ids:
+        return None
+    if "marketplace_spy" not in jobs:
+        raise HTTPException(
+            status_code=400,
+            detail="spy_channel_ids só se usa quando jobs inclui marketplace_spy.",
+        )
+    from src.Application.Services.marketplace_spy.registry import list_registered_marketplace_spy_ids
+
+    reg = set(list_registered_marketplace_spy_ids())
+    norm: List[str] = []
+    seen: set[str] = set()
+    for raw in spy_channel_ids:
+        if raw is None:
+            continue
+        x = str(raw).strip().lower()
+        if not x or x in seen:
+            continue
+        if x not in reg:
+            raise HTTPException(
+                status_code=400,
+                detail=f"spy_channel_ids: id desconhecido {raw!r}. Válidos: {', '.join(sorted(reg))}.",
+            )
+        seen.add(x)
+        norm.append(x)
+    return norm or None
 
 
 def _normalize_admin_mining_jobs(raw: List[str]) -> List[str]:
@@ -1142,11 +1182,16 @@ def tenant_admin_mining_run(
         db.close()
 
     jobs = _normalize_admin_mining_jobs(body.jobs)
+    spy_filter = _validate_admin_spy_channel_ids(body.spy_channel_ids, jobs)
     tasks_out: List[AdminMiningRunTaskOut] = []
     try:
         for job in jobs:
             if job == "marketplace_spy":
-                mr = mining_marketplace_spy_tick.delay()
+                mr = (
+                    mining_marketplace_spy_tick.delay(spy_channel_ids=spy_filter)
+                    if spy_filter is not None
+                    else mining_marketplace_spy_tick.delay()
+                )
                 tasks_out.append(
                     AdminMiningRunTaskOut(
                         task_name="nexus.mining_marketplace_spy_tick",
@@ -1196,6 +1241,7 @@ def tenant_admin_mining_execute_sync(
         db.close()
 
     jobs = _normalize_admin_mining_jobs(body.jobs)
+    spy_filter = _validate_admin_spy_channel_ids(body.spy_channel_ids, jobs)
     spy_out: Optional[Dict[str, Any]] = None
     ali_out: Optional[Dict[str, Any]] = None
 
@@ -1203,7 +1249,10 @@ def tenant_admin_mining_execute_sync(
         if get_runtime_bool("NEXUS_MINING_SHOPEE_DISABLED", default=False):
             spy_out = {"skipped": True, "reason": "NEXUS_MINING_SHOPEE_DISABLED"}
         else:
-            spy_out = run_marketplace_spy_tick(requester_user_id=uid)
+            spy_out = run_marketplace_spy_tick(
+                requester_user_id=uid,
+                spy_channel_ids=spy_filter,
+            )
 
     if "aliexpress" in jobs:
         if get_runtime_bool("NEXUS_MINING_ALIEXPRESS_DISABLED", default=False):

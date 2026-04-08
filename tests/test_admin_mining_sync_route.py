@@ -24,7 +24,7 @@ def client_admin(monkeypatch):
     )
     monkeypatch.setattr(
         "src.Application.Services.marketplace_spy.service.run_marketplace_spy_tick",
-        lambda requester_user_id=None: {"status": "ok", "candidates_total": 3},
+        lambda requester_user_id=None, spy_channel_ids=None: {"status": "ok", "candidates_total": 3},
     )
     monkeypatch.setattr(
         "src.Application.Services.aliexpress_mining_stub.run_aliexpress_mining_scan_stub",

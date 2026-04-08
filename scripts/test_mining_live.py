@@ -94,6 +94,8 @@ def _validate_marketplace_spy(spy: Dict[str, Any], *, expect_real: bool) -> List
         errs.append(f"marketplace_spy.status esperado 'ok', veio {spy.get('status')!r}")
     if spy.get("strategy") != "multi_marketplace_spy":
         errs.append(f"marketplace_spy.strategy inesperada: {spy.get('strategy')!r}")
+    if spy.get("spy_scope") not in (None, "all", "channels"):
+        errs.append(f"marketplace_spy.spy_scope inesperado: {spy.get('spy_scope')!r}")
     ch = spy.get("channels")
     if not isinstance(ch, dict) or not ch:
         errs.append("marketplace_spy.channels deve ser dict não vazio")

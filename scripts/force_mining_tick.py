@@ -79,6 +79,16 @@ def main() -> int:
         action="store_true",
         help="Força modo stub (dados fixos de CI; não abre browser).",
     )
+    parser.add_argument(
+        "--spy-channel",
+        action="append",
+        dest="spy_channels",
+        metavar="ID",
+        help=(
+            "Só esse canal AM-3 (meli_br, shopee_br, amazon_com_br, magalu_br). "
+            "Repete a flag para vários; omitir = todos os habilitados."
+        ),
+    )
     args = parser.parse_args()
     if args.playwright and args.stub:
         print("Usa só um de: --playwright ou --stub.", file=sys.stderr)
@@ -110,7 +120,8 @@ def main() -> int:
 
     from src.Application.Services.marketplace_spy.service import run_marketplace_spy_tick
 
-    out = run_marketplace_spy_tick()
+    ch = args.spy_channels
+    out = run_marketplace_spy_tick(spy_channel_ids=ch if ch else None)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
     spy = out if isinstance(out, dict) else {}

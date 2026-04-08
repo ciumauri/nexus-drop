@@ -9,15 +9,12 @@ from fastapi.testclient import TestClient
 
 
 def _mk_delay_mock(task_id: str):
-    m = MagicMock()
-
-    def _call():
+    def _call(*_a, **_kw):
         r = MagicMock()
         r.id = task_id
         return r
 
-    m.side_effect = _call
-    return m
+    return MagicMock(side_effect=_call)
 
 
 @pytest.fixture
@@ -123,3 +120,20 @@ def test_mining_run_aliexpress_only(client_admin):
     assert res.status_code == 200
     assert len(res.json()["tasks"]) == 1
     assert res.json()["tasks"][0]["task_name"] == "nexus.mining_aliexpress_tick"
+
+
+def test_mining_run_spy_passes_spy_channel_ids_to_celery(client_admin, monkeypatch):
+    spy_delay = _mk_delay_mock("task-spy-ch")
+    monkeypatch.setattr(
+        "src.Infrastructure.celery_tasks.mining_marketplace_spy_tick.delay",
+        spy_delay,
+    )
+    res = client_admin.post(
+        "/tenant/admin/mining/run",
+        params={"user_id": "admin-user"},
+        json={"jobs": ["marketplace_spy"], "spy_channel_ids": ["meli_br", "amazon_com_br"]},
+    )
+    assert res.status_code == 200
+    spy_delay.assert_called_once()
+    _args, kwargs = spy_delay.call_args
+    assert kwargs.get("spy_channel_ids") == ["meli_br", "amazon_com_br"]
