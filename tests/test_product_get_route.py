@@ -29,7 +29,8 @@ def client(monkeypatch):
                     created_at=None,
                     name="Item",
                     cost_usd=12.5,
-                    prices={"USD": 24.0},
+                    listing_price_brl=55.0,
+                    prices={"USD": 24.0, "BRL": 55.0},
                     aliexpress_url="https://ali.example/i",
                     status="active",
                     source="stub",
@@ -63,6 +64,7 @@ def test_get_product_ok(client):
     assert body["product_id"] == 7
     assert body["name"] == "Item"
     assert body["cost_usd"] == 12.5
+    assert body["listing_price_brl"] == 55.0
 
 
 def test_get_product_404(client):

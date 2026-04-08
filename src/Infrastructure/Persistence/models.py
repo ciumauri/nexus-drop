@@ -10,7 +10,10 @@ class Product(Base):
     # Dono (Supabase auth.user.id). Nullable para produtos antigos.
     user_id = Column(String(64), nullable=True, index=True)
     name = Column(String(255), nullable=False)
-    cost_usd = Column(Float, nullable=False)
+    # Custo fornecedor (ex. AliExpress em USD). Opcional até haver ligação AM-2 / SKU.
+    cost_usd = Column(Float, nullable=True)
+    # Preço observado na listagem BR (radar / marketplace). Independente de cost_usd.
+    listing_price_brl = Column(Float, nullable=True)
     aliexpress_url = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -110,7 +113,7 @@ class Opportunity(Base):
     source = Column(String(64), nullable=False)
     external_url = Column(Text, nullable=True)
     name = Column(String(255), nullable=False)
-    cost_usd = Column(Float, nullable=False)
+    cost_usd = Column(Float, nullable=True)
     status = Column(String(20), nullable=False, default="open")
     cognitive_selection = Column(JSON, nullable=True)
     mined_at = Column(DateTime(timezone=True), nullable=True)

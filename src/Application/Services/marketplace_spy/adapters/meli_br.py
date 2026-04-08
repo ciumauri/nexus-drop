@@ -153,8 +153,7 @@ def _meli_price_for_listing_url(base: str, prices: Dict[str, float]) -> float | 
 def _meli_dom_price_near_listing_href(html: str, listing_base: str) -> float | None:
     """Se o Schema.org não trouxe `offers.price`, lê o poly-card (andes-money-amount / aria-label).
 
-    Evita `cost_usd` = stub (9.99) quando o ML entrega HTML de resultados sem JSON-LD completo
-    ou com mapa de preços desalinhado, mas o grid ainda mostra R$ no DOM.
+    Cobre HTML sem JSON-LD completo ou com mapa desalinhado, quando o grid ainda mostra R$ no DOM.
     """
     base = listing_base.split("#")[0].strip()
     pos = -1

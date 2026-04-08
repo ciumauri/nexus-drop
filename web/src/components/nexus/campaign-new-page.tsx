@@ -381,8 +381,15 @@ export function CampaignNewPage() {
           <CardContent className="space-y-2 text-sm">
             <p className="font-medium">{payload.product.name ?? productName}</p>
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              {typeof (payload.product as { listing_price_brl?: number }).listing_price_brl ===
+              "number" ? (
+                <Badge variant="secondary">
+                  Lista (R$){" "}
+                  {(payload.product as { listing_price_brl: number }).listing_price_brl.toFixed(2)}
+                </Badge>
+              ) : null}
               {typeof payload.product.cost_usd === "number" ? (
-                <Badge variant="secondary">Custo USD {payload.product.cost_usd}</Badge>
+                <Badge variant="outline">Custo fornecedor USD {payload.product.cost_usd}</Badge>
               ) : null}
               {payload.product.prices
                 ? Object.entries(payload.product.prices).map(([cur, val]) => (

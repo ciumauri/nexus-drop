@@ -16,7 +16,7 @@ from src.Application.Services.mining_persist import try_persist_mined_product
 from src.Application.Services.marketplace_spy.mode import marketplace_spy_mode_is_stub
 from src.Application.Services.marketplace_spy.playwright_spies import collect_all_channels_playwright
 from src.Application.Services.marketplace_spy.registry import iter_enabled_marketplace_spies
-from src.Infrastructure.Config.runtime_settings import get_runtime_float, get_runtime_int, get_runtime_str
+from src.Infrastructure.Config.runtime_settings import get_runtime_int, get_runtime_str
 from src.Infrastructure.External.supabase_activity_log import log_nexus_activity
 
 logger = logging.getLogger(__name__)
@@ -186,29 +186,21 @@ def run_marketplace_spy_tick(
 
     merged = _merge_round_robin(by_pid)
     persist_cap = _max_persists_per_tick()
-    brl_usd = get_runtime_float("NEXUS_MINING_BRL_USD_RATE", 0.185)
-    fallback_usd = get_runtime_float("NEXUS_SPY_STUB_COST_USD", 9.99)
 
     persisted = 0
     persist_results: List[Dict[str, Any]] = []
     for c in merged[:persist_cap] if persist_cap else []:
         brl = c.price_listing
         listing_brl: float | None = None
-        if brl is not None and float(brl) > 0 and c.currency_listing.upper() in ("BRL", "R$", "BRL "):
+        if brl is not None and float(brl) > 0:
             listing_brl = float(brl)
-            usd = listing_brl * brl_usd
-        elif brl is not None and float(brl) > 0:
-            listing_brl = float(brl)
-            usd = listing_brl * brl_usd
-        else:
-            usd = fallback_usd
         ext_url = (c.listing_url or "").strip() or f"https://stub.nexus-drop.invalid/{c.channel_id}"
         name = (c.listing_title or "").strip()[:200] or f"Produto {c.channel_id}"
         pr = try_persist_mined_product(
             source=_persist_source_key(c),
             name=name,
             external_url=ext_url,
-            cost_usd=usd,
+            cost_usd=None,
             listing_brl=listing_brl,
             requester_user_id=requester_user_id,
             is_trending=bool(c.is_trending),

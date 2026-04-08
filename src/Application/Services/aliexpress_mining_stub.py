@@ -10,7 +10,11 @@ import logging
 from typing import Any, Dict, Optional
 
 from src.Application.Services.mining_stub_persist import try_persist_stub_mined_product
-from src.Infrastructure.Config.runtime_settings import get_runtime_bool, get_runtime_str
+from src.Infrastructure.Config.runtime_settings import (
+    get_runtime_bool,
+    get_runtime_float,
+    get_runtime_str,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +61,24 @@ def run_aliexpress_mining_scan_stub(requester_user_id: Optional[str] = None) -> 
         )
         return out
 
+    stub_cost = get_runtime_float("NEXUS_AM2_STUB_COST_USD", 0.0)
+    if stub_cost <= 0:
+        out["message"] = (
+            base_msg
+            + " Com persistência ligada, define NEXUS_AM2_STUB_COST_USD > 0 (custo fornecedor USD da linha demo)."
+        )
+        out.update(
+            {
+                "mining_persist": "skipped",
+                "stub_persist": "skipped",
+                "stub_persist_reason": "am2_stub_cost_missing",
+                "mining_persist_hint": (
+                    "NEXUS_AM2_STUB_COST_USD deve ser > 0 para gravar produto demo (custo AliExpress em USD)."
+                ),
+            }
+        )
+        return out
+
     out["message"] = (
         "AM-2 em modo demo: grava um produto stub por execução (dedup por URL). "
         f"URL: {listing[:120]}{'…' if len(listing) > 120 else ''}"
@@ -66,6 +88,7 @@ def run_aliexpress_mining_scan_stub(requester_user_id: Optional[str] = None) -> 
             source="aliexpress_stub",
             name="[AM-2 demo] AliExpress — marketplace (SKU quando pipeline estiver ativo)",
             external_url=listing,
+            cost_usd=stub_cost,
             requester_user_id=requester_user_id,
             is_trending=True,
         )

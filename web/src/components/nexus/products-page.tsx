@@ -16,7 +16,8 @@ type ProductListItem = {
   product_id: number;
   created_at?: string | null;
   name: string;
-  cost_usd: number;
+  cost_usd?: number | null;
+  listing_price_brl?: number | null;
   prices?: Record<string, number>;
   aliexpress_url?: string | null;
   status?: string | null;

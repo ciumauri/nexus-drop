@@ -123,6 +123,7 @@ def campaign_orm_to_publish_data(
         "product": {
             "name": product.name,
             "cost_usd": product.cost_usd,
+            "listing_price_brl": getattr(product, "listing_price_brl", None),
             "prices": product.prices or {},
             "aliexpress_url": product.aliexpress_url,
         },
@@ -151,8 +152,16 @@ def _campaign_dict_to_publish_data(
             }
     prices = product.get("prices") or {}
     if not isinstance(prices, dict) or not prices:
-        c = float(product.get("cost_usd") or 0)
-        prices = {"USD": c, "BRL": c * 5.5, "EUR": c * 0.92}
+        brl_lp = product.get("listing_price_brl")
+        usd_c = product.get("cost_usd")
+        prices = {}
+        if isinstance(brl_lp, (int, float)) and float(brl_lp) > 0:
+            prices["BRL"] = float(brl_lp)
+        if isinstance(usd_c, (int, float)) and float(usd_c) > 0:
+            prices["USD"] = float(usd_c)
+        if not prices:
+            c = float(usd_c or 0)
+            prices = {"USD": c, "BRL": c * 5.5, "EUR": c * 0.92}
     strat = campaign.get("strategy") or campaign.get("strategy_config") or {}
     images = _ordered_publish_image_urls(
         product,

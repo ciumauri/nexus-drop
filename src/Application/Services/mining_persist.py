@@ -94,7 +94,7 @@ def try_persist_mined_product(
     source: str,
     name: str,
     external_url: str,
-    cost_usd: float = 9.99,
+    cost_usd: Optional[float] = None,
     listing_brl: Optional[float] = None,
     requester_user_id: Optional[str] = None,
     is_trending: Optional[bool] = True,
@@ -107,7 +107,9 @@ def try_persist_mined_product(
     URLs em `stub.nexus-drop.invalid` ignoram-se na vitrine pública se `NEXUS_MINING_STUB_PERSIST` estiver desligado.
     Deduplica por `external_url` (http) no mesmo âmbito (público vs tenant).
     `is_trending`: sinal da vitrine (listas tendência / radar); `None` grava NULL.
-    `listing_brl`: preço na listagem em reais (quando o scraper expõe); vai para ``prices.BRL`` no JSON.
+    `listing_brl`: preço na listagem em reais (radar BR); coluna ``listing_price_brl`` + ``prices.BRL``.
+    `cost_usd`: custo fornecedor em USD (ex. AliExpress); opcional. Não preencher com conversão fictícia a partir do BRL.
+    Exige pelo menos um dos dois preços (> 0); caso contrário não insere (sem valor stub).
     """
     user_id = _resolve_persist_user_id(requester_user_id=requester_user_id)
     if user_id is None and _stub_persist_enabled() and not _stub_user_id():
@@ -130,6 +132,33 @@ def try_persist_mined_product(
                 "URLs em stub.nexus-drop.invalid não entram na vitrine sem "
                 "NEXUS_MINING_STUB_PERSIST (+ UUID). Para anúncios reais: "
                 "NEXUS_MARKETPLACE_SPY_MODE=playwright no servidor ou em runtime settings."
+            ),
+        }
+
+    listing_val: Optional[float] = None
+    if listing_brl is not None:
+        try:
+            lv = float(listing_brl)
+            if lv > 0:
+                listing_val = lv
+        except (TypeError, ValueError):
+            pass
+    cost_val: Optional[float] = None
+    if cost_usd is not None:
+        try:
+            cv = float(cost_usd)
+            if cv > 0:
+                cost_val = cv
+        except (TypeError, ValueError):
+            pass
+    if listing_val is None and cost_val is None:
+        return {
+            "mining_persist": "skipped",
+            "stub_persist": "skipped",
+            "stub_persist_reason": "missing_price",
+            "mining_persist_hint": (
+                "É necessário preço de listagem (BRL) ou custo fornecedor (USD). "
+                "O radar só grava quando extrai preço real do anúncio."
             ),
         }
 
@@ -183,20 +212,18 @@ def try_persist_mined_product(
             }
 
         mined = datetime.now(timezone.utc)
-        price_row: Dict[str, float] = {"USD": float(cost_usd)}
-        if listing_brl is not None:
-            try:
-                brl_v = float(listing_brl)
-                if brl_v > 0:
-                    price_row["BRL"] = brl_v
-            except (TypeError, ValueError):
-                pass
+        price_row: Dict[str, float] = {}
+        if cost_val is not None:
+            price_row["USD"] = cost_val
+        if listing_val is not None:
+            price_row["BRL"] = listing_val
         row = Product(
             user_id=user_id,
             name=name[:255],
-            cost_usd=float(cost_usd),
+            cost_usd=cost_val,
+            listing_price_brl=listing_val,
             aliexpress_url=_aliexpress_product_url(source=source, external_url=external_url),
-            prices=price_row,
+            prices=price_row if price_row else None,
             status="active",
             source=source[:64],
             external_url=external_url,
@@ -218,7 +245,7 @@ def try_persist_mined_product(
                 source=source[:64],
                 external_url=external_url,
                 name=name[:255],
-                cost_usd=float(cost_usd),
+                cost_usd=cost_val,
                 status="open",
                 mined_at=mined,
             )
@@ -259,7 +286,8 @@ def try_persist_stub_mined_product(
     source: str,
     name: str,
     external_url: str,
-    cost_usd: float = 9.99,
+    cost_usd: Optional[float] = None,
+    listing_brl: Optional[float] = None,
     requester_user_id: Optional[str] = None,
     is_trending: Optional[bool] = True,
 ) -> Dict[str, Any]:
@@ -269,6 +297,7 @@ def try_persist_stub_mined_product(
         name=name,
         external_url=external_url,
         cost_usd=cost_usd,
+        listing_brl=listing_brl,
         requester_user_id=requester_user_id,
         is_trending=is_trending,
     )

@@ -69,7 +69,8 @@ type MinedProductRow = {
   opportunity_id?: number;
   product_id: number;
   name: string;
-  cost_usd: number;
+  cost_usd?: number | null;
+  listing_price_brl?: number | null;
   source?: string | null;
   external_url?: string | null;
   mined_at?: string | null;
@@ -291,7 +292,9 @@ export function DashboardOverview() {
                 opportunity_id: typeof r.opportunity_id === "number" ? r.opportunity_id : undefined,
                 product_id: typeof r.product_id === "number" ? r.product_id : 0,
                 name: String(r.name ?? ""),
-                cost_usd: typeof r.cost_usd === "number" ? r.cost_usd : 0,
+                cost_usd: typeof r.cost_usd === "number" ? r.cost_usd : null,
+                listing_price_brl:
+                  typeof r.listing_price_brl === "number" ? r.listing_price_brl : null,
                 source: (r.source as string) ?? null,
                 external_url: (r.external_url as string) ?? null,
                 mined_at: (r.mined_at as string) ?? null,
@@ -309,9 +312,24 @@ export function DashboardOverview() {
           const q2 = `user_id=${encodeURIComponent(userId)}&mined_only=true&limit=25`;
           const res = await fetch(`/api/nexus/product/list?${q2}`, { headers: { ...auth } });
           if (!res.ok) throw new Error(await res.text());
-          const raw = (await res.json()) as MinedProductRow[];
+          const raw = (await res.json()) as Record<string, unknown>[];
           setMinedError(null);
-          setMinedProducts(Array.isArray(raw) ? raw : []);
+          setMinedProducts(
+            Array.isArray(raw)
+              ? raw.map((r) => ({
+                  product_id: typeof r.product_id === "number" ? r.product_id : 0,
+                  name: String(r.name ?? ""),
+                  cost_usd: typeof r.cost_usd === "number" ? r.cost_usd : null,
+                  listing_price_brl:
+                    typeof r.listing_price_brl === "number" ? r.listing_price_brl : null,
+                  source: (r.source as string) ?? null,
+                  external_url: (r.external_url as string) ?? null,
+                  mined_at: (r.mined_at as string) ?? null,
+                  aliexpress_url: (r.aliexpress_url as string) ?? null,
+                  cognitive_selection: (r.cognitive_selection as ProductCognitiveSelection) ?? null,
+                }))
+              : [],
+          );
         }
       } catch (e) {
         setMinedProducts([]);
@@ -753,9 +771,16 @@ export function DashboardOverview() {
                         {cognitiveBusyId === p.product_id ? "…" : "Classificar"}
                       </button>
                     )}
-                    <Badge variant="outline" className="tabular-nums">
-                      US$ {p.cost_usd.toFixed(2)}
-                    </Badge>
+                    {typeof p.listing_price_brl === "number" ? (
+                      <Badge variant="outline" className="tabular-nums">
+                        R$ {p.listing_price_brl.toFixed(2)}
+                      </Badge>
+                    ) : null}
+                    {typeof p.cost_usd === "number" ? (
+                      <Badge variant="secondary" className="tabular-nums text-xs">
+                        Custo US$ {p.cost_usd.toFixed(2)}
+                      </Badge>
+                    ) : null}
                     {p.external_url || p.aliexpress_url ? (
                       <Link
                         href={(p.external_url || p.aliexpress_url) as string}

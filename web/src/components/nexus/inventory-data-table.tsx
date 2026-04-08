@@ -35,7 +35,10 @@ export type ProductRow = {
   product_id: number;
   created_at?: string | null;
   name: string;
-  cost_usd: number;
+  /** Custo fornecedor (USD), ex. AliExpress — opcional na vitrine só com listagem BR. */
+  cost_usd?: number | null;
+  /** Preço observado na listagem (marketplace BR). */
+  listing_price_brl?: number | null;
   prices?: Record<string, number>;
   aliexpress_url?: string | null;
   /** URL do anúncio na origem (spy / mineração); usada quando não há AliExpress. */
@@ -183,16 +186,41 @@ export function InventoryDataTable({
         },
       },
       {
-        accessorKey: "cost_usd",
+        accessorKey: "listing_price_brl",
+        id: "listing_price_brl",
         header: ({ column }) => (
           <SortButton
-            label="USD"
+            label="Lista (R$)"
             active={column.getIsSorted() !== false}
             onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
           />
         ),
+        sortingFn: (a, b, id) => {
+          const va = Number(a.getValue(id)) || 0;
+          const vb = Number(b.getValue(id)) || 0;
+          return va - vb;
+        },
+        cell: ({ row }) => {
+          const v = row.original.listing_price_brl;
+          return typeof v === "number" ? v.toFixed(2) : "—";
+        },
+      },
+      {
+        accessorKey: "cost_usd",
+        header: ({ column }) => (
+          <SortButton
+            label="Custo (US$)"
+            active={column.getIsSorted() !== false}
+            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+          />
+        ),
+        sortingFn: (a, b, id) => {
+          const va = Number(a.getValue(id)) || 0;
+          const vb = Number(b.getValue(id)) || 0;
+          return va - vb;
+        },
         cell: ({ getValue }) => {
-          const v = getValue() as number;
+          const v = getValue() as number | null | undefined;
           return typeof v === "number" ? v.toFixed(2) : "—";
         },
       },

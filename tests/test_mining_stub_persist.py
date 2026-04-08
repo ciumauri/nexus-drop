@@ -47,7 +47,7 @@ def test_persist_public_pool_by_default(monkeypatch: pytest.MonkeyPatch):
     fake = FakeSession()
     with patch("src.Infrastructure.Persistence.database.SessionLocal", return_value=fake):
         out = try_persist_stub_mined_product(
-            source="x", name="n", external_url="https://e"
+            source="x", name="n", external_url="https://e", listing_brl=19.9
         )
     assert out["stub_persist"] == "inserted"
     assert fake.products[0].user_id is None
@@ -109,6 +109,7 @@ def test_persist_inserts_when_no_recent_row(monkeypatch: pytest.MonkeyPatch):
             source="aliexpress_stub",
             name="n",
             external_url="https://e",
+            cost_usd=8.5,
         )
     assert out["stub_persist"] == "inserted"
     assert out["stub_product_id"] == 501
@@ -152,6 +153,7 @@ def test_persist_dedup_when_recent_exists(monkeypatch: pytest.MonkeyPatch):
             source="aliexpress_stub",
             name="n",
             external_url="https://e",
+            cost_usd=8.5,
         )
     assert out["stub_persist"] == "skipped"
     assert out["stub_persist_reason"] == "dedup_window"
@@ -202,6 +204,7 @@ def test_persist_public_pool_ignores_requester_uuid(monkeypatch: pytest.MonkeyPa
             source="spy_test",
             name="n",
             external_url="https://example.com/p",
+            listing_brl=42.0,
             requester_user_id=uid,
         )
     assert out["mining_persist"] == "inserted"
@@ -220,3 +223,15 @@ def test_stub_invalid_host_skipped_without_stub_persist(monkeypatch: pytest.Monk
     assert out["stub_persist"] == "skipped"
     assert out["stub_persist_reason"] == "stub_listing_url"
     assert "mining_persist_hint" in out
+
+
+def test_persist_skips_without_any_price(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("NEXUS_MINING_STUB_PERSIST", raising=False)
+    monkeypatch.delenv("NEXUS_MINING_PRIVATE_ASSIGN_ONLY", raising=False)
+    out = try_persist_mined_product(
+        source="spy_x",
+        name="sem preço",
+        external_url="https://example.com/p",
+    )
+    assert out["mining_persist"] == "skipped"
+    assert out["stub_persist_reason"] == "missing_price"

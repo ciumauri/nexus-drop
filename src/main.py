@@ -268,7 +268,8 @@ class TenantOpportunityRow(BaseModel):
     opportunity_id: int
     product_id: Optional[int] = None
     name: str
-    cost_usd: float
+    cost_usd: Optional[float] = None
+    listing_price_brl: Optional[float] = None
     source: str
     external_url: Optional[str] = None
     aliexpress_url: Optional[str] = None
@@ -833,20 +834,29 @@ def tenant_opportunities_list(
         if not include_dismissed:
             q = q.filter(Opportunity.status != "dismissed")
         q = q.order_by(Opportunity.created_at.desc()).limit(lim)
-        prod_cache: Dict[int, Optional[str]] = {}
+        prod_cache: Dict[int, tuple[Optional[str], Optional[float]]] = {}
         for o in q.all():
             ali: Optional[str] = None
+            list_brl: Optional[float] = None
             if o.product_id:
                 if o.product_id not in prod_cache:
                     pr = db.query(Product).filter(Product.id == o.product_id).first()
-                    prod_cache[o.product_id] = pr.aliexpress_url if pr else None
-                ali = prod_cache[o.product_id]
+                    if pr:
+                        lp = getattr(pr, "listing_price_brl", None)
+                        prod_cache[o.product_id] = (
+                            pr.aliexpress_url,
+                            float(lp) if lp is not None else None,
+                        )
+                    else:
+                        prod_cache[o.product_id] = (None, None)
+                ali, list_brl = prod_cache[o.product_id]
             rows_out.append(
                 TenantOpportunityRow(
                     opportunity_id=o.id,
                     product_id=o.product_id,
                     name=o.name,
-                    cost_usd=float(o.cost_usd or 0),
+                    cost_usd=(float(o.cost_usd) if o.cost_usd is not None else None),
+                    listing_price_brl=list_brl,
                     source=o.source,
                     external_url=o.external_url,
                     aliexpress_url=ali,
@@ -893,9 +903,13 @@ def tenant_opportunity_set_status(
         db.commit()
         db.refresh(o)
         ali: Optional[str] = None
+        list_brl: Optional[float] = None
         if o.product_id:
             pr = db.query(Product).filter(Product.id == o.product_id).first()
-            ali = pr.aliexpress_url if pr else None
+            if pr:
+                ali = pr.aliexpress_url
+                lp = getattr(pr, "listing_price_brl", None)
+                list_brl = float(lp) if lp is not None else None
         label = (o.name or "—").strip()[:120] or "—"
         log_nexus_activity(
             uid,
@@ -912,7 +926,8 @@ def tenant_opportunity_set_status(
             opportunity_id=o.id,
             product_id=o.product_id,
             name=o.name,
-            cost_usd=float(o.cost_usd or 0),
+            cost_usd=(float(o.cost_usd) if o.cost_usd is not None else None),
+            listing_price_brl=list_brl,
             source=o.source,
             external_url=o.external_url,
             aliexpress_url=ali,
@@ -1610,6 +1625,7 @@ def get_campaign_by_id(
             product={
                 "name": product.name,
                 "cost_usd": product.cost_usd,
+                "listing_price_brl": getattr(product, "listing_price_brl", None),
                 "prices": product.prices or {},
                 "aliexpress_url": product.aliexpress_url,
             },
@@ -1758,6 +1774,7 @@ def patch_campaign_by_id(
             product={
                 "name": product.name,
                 "cost_usd": product.cost_usd,
+                "listing_price_brl": getattr(product, "listing_price_brl", None),
                 "prices": product.prices or {},
                 "aliexpress_url": product.aliexpress_url,
             },
@@ -1800,6 +1817,7 @@ def list_campaigns(
                     product={
                         "name": product.name,
                         "cost_usd": product.cost_usd,
+                        "listing_price_brl": getattr(product, "listing_price_brl", None),
                         "prices": product.prices or {},
                         "aliexpress_url": product.aliexpress_url,
                     },
@@ -2007,6 +2025,7 @@ def list_products(
                 "created_at": (p.created_at.isoformat() if p.created_at else None),
                 "name": p.name,
                 "cost_usd": p.cost_usd,
+                "listing_price_brl": getattr(p, "listing_price_brl", None),
                 "prices": p.prices or {},
                 "aliexpress_url": p.aliexpress_url,
                 "status": p.status,
@@ -2056,6 +2075,7 @@ def get_product(
             "created_at": (p.created_at.isoformat() if p.created_at else None),
             "name": p.name,
             "cost_usd": p.cost_usd,
+            "listing_price_brl": getattr(p, "listing_price_brl", None),
             "prices": p.prices or {},
             "aliexpress_url": p.aliexpress_url,
             "status": p.status,

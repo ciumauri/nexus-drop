@@ -9,6 +9,20 @@ import pytest
 from src.Application.Services.aliexpress_mining_stub import run_aliexpress_mining_scan_stub
 
 
+def test_am2_stub_skips_when_persist_on_but_cost_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "src.Application.Services.aliexpress_mining_stub.get_runtime_bool",
+        lambda key, *, default=False: True if key == "NEXUS_AM2_STUB_PERSIST" else default,
+    )
+    monkeypatch.setattr(
+        "src.Application.Services.aliexpress_mining_stub.get_runtime_float",
+        lambda key, default=0.0: 0.0 if key == "NEXUS_AM2_STUB_COST_USD" else default,
+    )
+    out = run_aliexpress_mining_scan_stub()
+    assert out["stub_persist"] == "skipped"
+    assert out["stub_persist_reason"] == "am2_stub_cost_missing"
+
+
 def test_am2_stub_skips_persist_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "src.Application.Services.aliexpress_mining_stub.get_runtime_bool",
@@ -25,6 +39,10 @@ def test_am2_stub_persist_when_flag_true(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(
         "src.Application.Services.aliexpress_mining_stub.get_runtime_bool",
         lambda key, *, default=False: True if key == "NEXUS_AM2_STUB_PERSIST" else default,
+    )
+    monkeypatch.setattr(
+        "src.Application.Services.aliexpress_mining_stub.get_runtime_float",
+        lambda key, default=0.0: 12.34 if key == "NEXUS_AM2_STUB_COST_USD" else default,
     )
 
     with patch(
