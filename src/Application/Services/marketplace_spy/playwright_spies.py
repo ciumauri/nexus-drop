@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.error
+import urllib.request
 from typing import Any, Dict, List, Set
 from urllib.parse import quote_plus, urlparse
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
-from src.Application.Services.marketplace_spy.mining_proxy import mining_proxy_enabled, pick_playwright_proxy
+from src.Application.Services.marketplace_spy.mining_proxy import (
+    mining_proxy_enabled,
+    pick_http_proxy_url_for_urllib,
+    pick_playwright_proxy,
+)
 from src.Application.Services.marketplace_spy.adapters import (
     collect_amazon_br_candidates_from_html,
     candidates_from_magalu_walk,
@@ -131,23 +137,6 @@ def _meli_list_urls_to_try() -> List[str]:
     ]
 
 
-def _meli_dismiss_cookies(page: Any) -> None:
-    """Banner nordic: ``data-testid`` ou classe do botão «Aceitar cookies»."""
-    for sel in (
-        '[data-testid="action:understood-button"]',
-        '[data-testid="action:key-accept"]',
-        "button.cookie-consent-banner-opt-out__action--key-accept",
-    ):
-        try:
-            loc = page.locator(sel).first
-            if loc.is_visible(timeout=900):
-                loc.click(timeout=3500)
-                page.wait_for_timeout(600)
-                return
-        except Exception:
-            continue
-
-
 def _scroll_page_lazy(page: Any, steps: int = 5, pause_ms: int = 700) -> None:
     for _ in range(steps):
         try:
@@ -157,76 +146,74 @@ def _scroll_page_lazy(page: Any, steps: int = 5, pause_ms: int = 700) -> None:
         page.wait_for_timeout(pause_ms)
 
 
-def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
-    ctx = _new_context(browser)
-    page = ctx.new_page()
+def _meli_http_opener() -> urllib.request.OpenerDirector:
+    proxy = pick_http_proxy_url_for_urllib()
+    if proxy:
+        ph = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+        return urllib.request.build_opener(ph)
+    return urllib.request.build_opener()
+
+
+def _meli_scrape_list_page_html(lista_url: str, timeout_sec: float) -> str | None:
+    """Scrape ML: GET da página pública de listagem (HTML com Schema.org/cards). Sem API REST."""
+    req = urllib.request.Request(
+        lista_url,
+        headers={
+            "User-Agent": _DEFAULT_UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8",
+            "Cache-Control": "no-cache",
+        },
+        method="GET",
+    )
+    opener = _meli_http_opener()
     try:
-        try:
-            page.add_init_script(
-                "try { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); } catch (e) {}"
-            )
-        except Exception:
-            pass
-        for lista_url in _meli_list_urls_to_try():
-            navigated = False
-            for wait_until in ("load", "domcontentloaded"):
-                try:
-                    page.goto(lista_url, wait_until=wait_until, timeout=timeout_ms)
-                    navigated = True
-                    break
-                except Exception as nav_e:
-                    logger.info(
-                        "playwright meli_br: goto %s wait=%s — %s",
-                        lista_url[:88],
-                        wait_until,
-                        nav_e,
-                    )
-            if not navigated:
-                continue
-            page.wait_for_timeout(1200)
-            try:
-                page.wait_for_function(
-                    r"""() => {
-                      const h = document.documentElement.innerHTML || '';
-                      return /\/p\/MLB\d+/i.test(h)
-                        || /produto\.mercadolivre\.com\.br\/MLB-\d+/i.test(h);
-                    }""",
-                    timeout=min(22_000, max(7000, int(timeout_ms * 0.5))),
-                )
-            except Exception:
-                pass
-            page.wait_for_timeout(800)
-            _meli_dismiss_cookies(page)
-            try:
-                page.wait_for_selector(
-                    'a[href*="/p/MLB"], a[href*="MLB-"], a[href*="mercadolivre.com.br"]',
-                    timeout=min(12000, max(4000, timeout_ms // 4)),
-                )
-            except Exception:
-                pass
-            try:
-                page.wait_for_selector(".ui-search-layout__item", timeout=min(15000, timeout_ms // 3))
-            except Exception:
-                pass
-            _scroll_page_lazy(page, steps=5, pause_ms=650)
-            page.wait_for_timeout(1200)
-            html = page.content()
-            got = parse_meli_lista_html(html, limit=lim)
-            if got:
-                logger.info(
-                    "playwright meli_br: %s candidatos (%s)",
-                    len(got),
-                    lista_url.split("?")[0][:72],
-                )
-                return got
-            logger.info("playwright meli_br: 0 candidatos em %s — tenta URL seguinte", lista_url[:80])
-        logger.warning("playwright meli_br: esgotadas URLs de lista; rever NEXUS_SPY_MELI_LISTA_URL ou slug")
-        return []
+        with opener.open(req, timeout=timeout_sec) as resp:
+            status = getattr(resp, "status", None)
+            if status is not None and int(status) != 200:
+                logger.info("meli_br: GET %s → HTTP %s", lista_url[:72], status)
+                return None
+            raw = resp.read()
+    except urllib.error.HTTPError as e:
+        logger.info("meli_br: GET lista HTTP %s %s — %s", e.code, lista_url[:72], e.reason)
+        return None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        logger.info("meli_br: GET lista %s — %s", lista_url[:88], e)
+        return None
     except Exception as e:
-        logger.warning("playwright meli_br: %s", e)
-        return []
-    finally:
-        ctx.close()
+        logger.info("meli_br: GET lista %s — %s", lista_url[:88], e)
+        return None
+    try:
+        return raw.decode("utf-8", errors="replace")
+    except Exception:
+        return None
+
+
+def _collect_meli(browser: Any, lim: int, timeout_ms: int) -> List[MarketplaceTrendCandidate]:
+    """Mercado Livre: só scrape HTTP do HTML da listagem (SSR). Playwright headless costumava receber shell vazio."""
+    _ = browser
+    timeout_sec = max(8.0, min(120.0, timeout_ms / 1000.0))
+    for lista_url in _meli_list_urls_to_try():
+        html = _meli_scrape_list_page_html(lista_url, timeout_sec)
+        if not html:
+            continue
+        got = parse_meli_lista_html(html, limit=lim)
+        if got:
+            logger.info(
+                "meli_br: %s candidatos (HTML do site, GET %s)",
+                len(got),
+                lista_url.split("?")[0][:72],
+            )
+            return got
+        logger.info(
+            "meli_br: GET ok mas 0 candidatos no parser (bytes≈%s) — %s",
+            len(html),
+            lista_url[:80],
+        )
+    logger.warning(
+        "meli_br: esgotadas URLs (GET HTML). Ajustar NEXUS_SPY_MELI_LISTA_URL ou proxy (ENABLE_PROXY) se bloqueado."
+    )
+    return []
 
 
 def _shopee_api_keyword(kw: str) -> str:

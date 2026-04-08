@@ -18,6 +18,14 @@ def mining_proxy_enabled() -> bool:
     return v in ("1", "true", "yes", "on")
 
 
+def pick_http_proxy_url_for_urllib() -> Optional[str]:
+    """URL completo (incl. ``user:pass@`` se existir) para ``urllib.request.ProxyHandler``."""
+    if not mining_proxy_enabled():
+        return None
+    urls = _proxy_urls_from_env()
+    return random.choice(urls) if urls else None
+
+
 def pick_playwright_proxy() -> Optional[Dict[str, Any]]:
     """
     Devolve dict compatível com `browser.new_context(proxy=...)` / `chromium.launch(proxy=...)`.

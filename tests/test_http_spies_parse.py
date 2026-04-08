@@ -91,6 +91,26 @@ def test_meli_lista_html_extracts_polycard_hrefs():
     assert c[0].listing_url.startswith("https://www.mercadolivre.com.br/foo-bar/p/MLB47436035")
 
 
+def test_collect_meli_uses_http_get_html_not_playwright(monkeypatch):
+    """ML: scrape só com GET do HTML da listagem (sem Chromium para este canal)."""
+    sample = """<html><script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+      {"@type":"Product","name":"Fone X","offers":{"url":"https://www.mercadolivre.com.br/fone/p/MLB999888"}}
+    ]}</script></html>"""
+    monkeypatch.setattr(
+        "src.Application.Services.marketplace_spy.playwright_spies._meli_scrape_list_page_html",
+        lambda _url, _t: sample,
+    )
+    monkeypatch.setattr(
+        "src.Application.Services.marketplace_spy.playwright_spies._meli_list_urls_to_try",
+        lambda: ["https://lista.mercadolivre.com.br/categoria-teste"],
+    )
+    from src.Application.Services.marketplace_spy.playwright_spies import _collect_meli
+
+    got = _collect_meli(object(), 5, 10_000)
+    assert len(got) == 1
+    assert "MLB999888" in (got[0].listing_url or "")
+
+
 def test_meli_lista_html_ld_json_graph():
     """Sem hrefs: só Schema.org @graph (como no frontend search-nordic)."""
     html = """
