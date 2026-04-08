@@ -56,7 +56,7 @@ class NexusOrchestrator:
                 product = GlobalProduct(
                     id=str(prod_row.id),
                     name=prod_row.name,
-                    cost_usd=float(prod_row.cost_usd),
+                    cost_usd=float(prod_row.cost_usd or 0),
                 )
                 url = (prod_row.aliexpress_url or "") or ""
             finally:
