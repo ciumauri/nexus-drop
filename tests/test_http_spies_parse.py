@@ -169,6 +169,19 @@ def test_meli_lista_dom_fallback_when_ld_missing_price():
     assert c[0].raw_metadata.get("ml_price_source") == "dom"
 
 
+def test_meli_lista_mais_vendidos_embedded_permalink_price():
+    """Página /mais-vendidos: JSON embutido (splinter) com permalink + price, sem ld+json."""
+    html = r"""
+    <script>window.__meli = {"permalink":"https:\u002F\u002Fwww.mercadolivre.com.br\u002Ffoo-item\u002Fp\u002FMLB11122233",
+    "thumbnail":"x","price":88.5,"title":"Item Foo"}</script>
+    <a href="https://www.mercadolivre.com.br/foo-item/p/MLB11122233">x</a>
+    """
+    c = parse_meli_lista_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].price_listing == 88.5
+    assert c[0].raw_metadata.get("ml_price_source") == "splinter_json"
+
+
 def test_meli_lista_ld_json_price_wins_over_dom():
     """Schema.org com preço continua canónico; não sobrescrever com DOM."""
     html = """

@@ -150,6 +150,30 @@ def _meli_price_for_listing_url(base: str, prices: Dict[str, float]) -> float | 
     return None
 
 
+def _meli_embedded_splinter_prices(html: str) -> Dict[str, float]:
+    """Preço BRL por URL canónica a partir de JSON embutido (ex. página /mais-vendidos, carrosséis splinter).
+
+    Não há ``application/ld+json`` nem poly-card nessa variante; o estado vem como
+    ``"permalink"`` + ``"price"`` em blobs escapados (``\\u002F``).
+    """
+    t = html.replace("\\u002F", "/").replace("\u002F", "/")
+    out: Dict[str, float] = {}
+    for m in re.finditer(
+        r'"permalink"\s*:\s*"(https://www\.mercadolivre\.com\.br/[^"]+/p/MLB\d+)',
+        t,
+        re.I,
+    ):
+        base = m.group(1).split("#")[0].strip()
+        window = t[m.end() : m.end() + 3200]
+        pm = re.search(r'"price"\s*:\s*([0-9]+(?:\.[0-9]+)?)', window)
+        if not pm:
+            continue
+        pl = _meli_float_price(pm.group(1))
+        if pl is not None:
+            out[base] = pl
+    return out
+
+
 def _meli_dom_price_near_listing_href(html: str, listing_base: str) -> float | None:
     """Se o Schema.org não trouxe `offers.price`, lê o poly-card (andes-money-amount / aria-label).
 
@@ -209,6 +233,8 @@ def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCand
     text = html.replace("&amp;", "&")
     raw_hrefs: List[str] = []
     _ld_urls, ld_prices = _meli_ld_json_urls_and_prices(text)
+    embed_prices = _meli_embedded_splinter_prices(text)
+    merged_prices: Dict[str, float] = {**embed_prices, **ld_prices}
     raw_hrefs.extend(_ld_urls)
     for pat in (
         r'href="(https://www\.mercadolivre\.com\.br/[^"]+/p/MLB\d+[^"]*)',
@@ -247,8 +273,11 @@ def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCand
             else:
                 meli_id = ""
                 title = "Mercado Livre"
-        pl_meli = _meli_price_for_listing_url(base, ld_prices)
+        pl_meli = _meli_price_for_listing_url(base, merged_prices)
         meta: Dict[str, Any] = {"meli_id": meli_id, "source": "lista_html"}
+        base_key = base.split("#")[0].strip()
+        if pl_meli is not None and base_key not in ld_prices and base_key in embed_prices:
+            meta["ml_price_source"] = "splinter_json"
         if pl_meli is None and re.search(r"/p/MLB\d+", base, re.I):
             dom_p = _meli_dom_price_near_listing_href(text, base)
             if dom_p is not None:
