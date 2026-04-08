@@ -1,8 +1,8 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, case, desc, nullslast, or_
+from sqlalchemy import and_, case, desc, func, nullslast, or_
 from typing import List, Optional, Dict, Any, Tuple
-from .models import Product, Campaign, Publication, ExchangeRate
-from datetime import datetime, timedelta
+from .models import Product, Campaign, Publication, ExchangeRate, UserMinedProductShortlist
+from datetime import datetime, timedelta, timezone
 
 class ProductRepository:
     def __init__(self, db: Session):
@@ -38,11 +38,27 @@ class ProductRepository:
         if shortlist_only:
             if not user_id:
                 return []
-            q = q.filter(
-                Product.user_id == user_id,
-                Product.seller_shortlist_at.isnot(None),
+            ums = UserMinedProductShortlist
+            coalesce_pin = func.coalesce(Product.seller_shortlist_at, ums.created_at)
+            q = (
+                self.db.query(Product)
+                .outerjoin(
+                    ums,
+                    and_(ums.product_id == Product.id, ums.user_id == user_id),
+                )
+                .filter(
+                    or_(
+                        and_(Product.user_id == user_id, Product.seller_shortlist_at.isnot(None)),
+                        and_(
+                            Product.user_id.is_(None),
+                            Product.source.isnot(None),
+                            ums.user_id.isnot(None),
+                        ),
+                    )
+                )
+                .order_by(nullslast(desc(coalesce_pin)))
             )
-            q = q.order_by(desc(Product.seller_shortlist_at))
+            return q.offset(skip).limit(limit).all()
         elif mined_only:
             # Catálogo minerado partilhado (sem dono de tenant)
             q = q.filter(Product.user_id.is_(None), Product.source.isnot(None))
@@ -88,6 +104,45 @@ class ProductRepository:
             self.db.commit()
             return True
         return False
+
+    def get_mined_shortlist_timestamps_for_user(
+        self, user_id: str, product_ids: List[int]
+    ) -> Dict[int, datetime]:
+        if not product_ids:
+            return {}
+        rows = (
+            self.db.query(UserMinedProductShortlist)
+            .filter(
+                UserMinedProductShortlist.user_id == user_id,
+                UserMinedProductShortlist.product_id.in_(product_ids),
+            )
+            .all()
+        )
+        return {r.product_id: r.created_at for r in rows}
+
+    def set_mined_product_shortlist(
+        self, user_id: str, product_id: int, *, in_shortlist: bool
+    ) -> Optional[datetime]:
+        row = (
+            self.db.query(UserMinedProductShortlist)
+            .filter_by(user_id=user_id, product_id=product_id)
+            .first()
+        )
+        if in_shortlist:
+            if row:
+                return row.created_at
+            ts = datetime.now(timezone.utc)
+            ent = UserMinedProductShortlist(
+                user_id=user_id, product_id=product_id, created_at=ts
+            )
+            self.db.add(ent)
+            self.db.commit()
+            self.db.refresh(ent)
+            return ent.created_at
+        if row:
+            self.db.delete(row)
+            self.db.commit()
+        return None
 
 class CampaignRepository:
     def __init__(self, db: Session):

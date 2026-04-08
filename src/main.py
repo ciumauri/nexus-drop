@@ -152,6 +152,20 @@ class ProductShortlistBody(BaseModel):
     )
 
 
+def _seller_shortlist_at_iso_for_list(
+    p: Any,
+    uid: Optional[str],
+    mined_map: Dict[int, Any],
+) -> Optional[str]:
+    """Teus manuais: coluna no produto. Vitrine minerada: tabela ``user_mined_product_shortlist``."""
+    if uid and p.user_id == uid:
+        return p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
+    if uid and p.user_id is None and p.source:
+        t = mined_map.get(p.id)
+        return t.isoformat() if t else None
+    return None
+
+
 class CampaignListItem(BaseModel):
     campaign_id: int
     persisted_at: Optional[str] = None
@@ -1982,6 +1996,11 @@ def list_products(
             manual_only=manual_only,
             shortlist_only=shortlist_only,
         )
+        mined_map: Dict[int, Any] = {}
+        if uid:
+            mids = [p.id for p in rows if p.user_id is None and p.source]
+            if mids:
+                mined_map = pr.get_mined_shortlist_timestamps_for_user(uid, mids)
         return [
             {
                 "product_id": p.id,
@@ -1995,9 +2014,7 @@ def list_products(
                 "external_url": p.external_url,
                 "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
                 "cognitive_selection": p.cognitive_selection,
-                "seller_shortlist_at": (
-                    p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
-                ),
+                "seller_shortlist_at": _seller_shortlist_at_iso_for_list(p, uid, mined_map),
                 "is_trending": p.is_trending,
             }
             for p in rows
@@ -2025,6 +2042,15 @@ def get_product(
             raise HTTPException(status_code=404, detail="Produto não encontrado.")
         if p.user_id and uid and p.user_id != uid:
             raise HTTPException(status_code=403, detail="Produto não pertence ao utilizador.")
+        shortlist_iso: Optional[str] = None
+        if uid and p.user_id == uid:
+            shortlist_iso = (
+                p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
+            )
+        elif uid and p.user_id is None and p.source:
+            mp = pr.get_mined_shortlist_timestamps_for_user(uid, [p.id])
+            t = mp.get(p.id)
+            shortlist_iso = t.isoformat() if t else None
         return {
             "product_id": p.id,
             "created_at": (p.created_at.isoformat() if p.created_at else None),
@@ -2037,9 +2063,7 @@ def get_product(
             "external_url": p.external_url,
             "mined_at": (p.mined_at.isoformat() if p.mined_at else None),
             "cognitive_selection": p.cognitive_selection,
-            "seller_shortlist_at": (
-                p.seller_shortlist_at.isoformat() if p.seller_shortlist_at else None
-            ),
+            "seller_shortlist_at": shortlist_iso,
             "is_trending": p.is_trending,
         }
     finally:
@@ -2060,31 +2084,49 @@ def patch_product_shortlist(
     from src.Infrastructure.Persistence.repositories import ProductRepository
 
     uid = resolve_user_id_optional_jwt(authorization, user_id)
+    if not uid:
+        raise HTTPException(
+            status_code=401,
+            detail="Autenticação necessária para favoritos (atalhos).",
+        )
     db = SessionLocal()
     try:
         pr = ProductRepository(db)
         p = pr.get_by_id(product_id)
         if p is None:
             raise HTTPException(status_code=404, detail="Produto não encontrado.")
-        if p.user_id and uid and p.user_id != uid:
+        if p.user_id and p.user_id != uid:
             raise HTTPException(status_code=403, detail="Produto não pertence ao utilizador.")
-        if not p.user_id:
-            raise HTTPException(
-                status_code=400,
-                detail="Produtos da vitrine pública não suportam atalhos por utilizador.",
+
+        if p.user_id == uid:
+            ts = datetime.now(timezone.utc) if body.in_shortlist else None
+            pr.update(product_id, {"seller_shortlist_at": ts})
+            p2 = pr.get_by_id(product_id)
+            if p2 is None:
+                raise HTTPException(status_code=404, detail="Produto não encontrado.")
+            active = p2.seller_shortlist_at is not None
+            return {
+                "product_id": p2.id,
+                "seller_shortlist_at": (
+                    p2.seller_shortlist_at.isoformat() if p2.seller_shortlist_at else None
+                ),
+                "in_shortlist": active,
+            }
+
+        if p.user_id is None and p.source:
+            ts2 = pr.set_mined_product_shortlist(
+                uid, product_id, in_shortlist=body.in_shortlist
             )
-        ts = datetime.now(timezone.utc) if body.in_shortlist else None
-        pr.update(product_id, {"seller_shortlist_at": ts})
-        p2 = pr.get_by_id(product_id)
-        if p2 is None:
-            raise HTTPException(status_code=404, detail="Produto não encontrado.")
-        return {
-            "product_id": p2.id,
-            "seller_shortlist_at": (
-                p2.seller_shortlist_at.isoformat() if p2.seller_shortlist_at else None
-            ),
-            "in_shortlist": p2.seller_shortlist_at is not None,
-        }
+            return {
+                "product_id": product_id,
+                "seller_shortlist_at": ts2.isoformat() if ts2 else None,
+                "in_shortlist": ts2 is not None,
+            }
+
+        raise HTTPException(
+            status_code=400,
+            detail="Este produto não está elegível para favoritos na vitrine.",
+        )
     finally:
         db.close()
 

@@ -33,6 +33,17 @@ class Product(Base):
     # Favoritos do vendedor: campanhas em lote a partir de “Meus produtos”
     seller_shortlist_at = Column(DateTime(timezone=True), nullable=True)
 
+
+class UserMinedProductShortlist(Base):
+    """Favorito por tenant em produto da vitrine pública minerada (`products.user_id` NULL)."""
+
+    __tablename__ = "user_mined_product_shortlist"
+
+    user_id = Column(String(64), primary_key=True)
+    product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class Campaign(Base):
     __tablename__ = "campaigns"
     

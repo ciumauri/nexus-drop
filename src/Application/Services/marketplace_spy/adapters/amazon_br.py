@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from html import unescape as html_unescape
-from typing import List
+from typing import List, Optional
 
 from src.Application.Schemas.reverse_mining import MarketplaceTrendCandidate
 
@@ -101,6 +101,67 @@ def _title_from_serp_snippet(snippet: str, asin: str) -> str:
     return ""
 
 
+def _parse_brl_money_token(raw: str) -> Optional[float]:
+    """Fragmento tipo ``1.234,56`` ou ``89,90`` (formato BR em SERP Amazon)."""
+    s = (raw or "").strip()
+    s = re.sub(r"[^\d.,]", "", s)
+    if not s or not re.search(r"\d", s):
+        return None
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    else:
+        s = s.replace(".", "")
+    try:
+        v = float(s)
+    except ValueError:
+        return None
+    return v if v > 0 else None
+
+
+def _price_brl_from_amazon_serp_snippet(snippet: str) -> Optional[float]:
+    """Primeiro preço R$ plausível no cartão (a-offscreen, classes a-price*, texto)."""
+    for m in re.finditer(
+        r'class="[^"]*a-offscreen[^"]*"[^>]*>\s*R\$\s*([^<]+)',
+        snippet,
+        re.I,
+    ):
+        v = _parse_brl_money_token(m.group(1))
+        if v and v < 1_000_000:
+            return v
+    m = re.search(
+        r'class="[^"]*a-price-whole[^"]*"[^>]*>([\s\S]{0,40}?)</span>',
+        snippet,
+        re.I,
+    )
+    if m:
+        whole = html_unescape(m.group(1))
+        whole_d = re.sub(r"[^\d]", "", whole)
+        frac_m = re.search(
+            r'a-price-fraction[^>]*>([\s\S]{0,10}?)</span>',
+            snippet[m.start() : m.start() + 800],
+            re.I,
+        )
+        frac = "00"
+        if frac_m:
+            frac = re.sub(r"[^\d]", "", html_unescape(frac_m.group(1)))[:2] or "00"
+        if whole_d:
+            try:
+                w = int(whole_d)
+                f = int(frac.ljust(2, "0")[:2])
+                return float(f"{w}.{f:02d}")
+            except ValueError:
+                pass
+    for m in re.finditer(
+        r"R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})",
+        snippet,
+        re.I,
+    ):
+        v = _parse_brl_money_token(m.group(1))
+        if v and 0.01 <= v < 1_000_000:
+            return v
+    return None
+
+
 def _snippet_for_asin(text: str, asin: str) -> str:
     a_low = asin.lower()
     idx = text.find(f'data-asin="{asin}"')
@@ -135,12 +196,13 @@ def collect_amazon_br_candidates_from_html(html: str, *, limit: int) -> List[Mar
         title = _title_from_serp_snippet(snippet, asin)
         if not title:
             title = f"Amazon.com.br {asin}"
+        pl = _price_brl_from_amazon_serp_snippet(snippet)
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="amazon_com_br",
                 listing_title=title[:500],
                 listing_url=f"https://www.amazon.com.br/dp/{asin}",
-                price_listing=None,
+                price_listing=pl,
                 currency_listing="BRL",
                 is_trending=True,
                 raw_metadata={"asin": asin},

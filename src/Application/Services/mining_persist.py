@@ -95,6 +95,7 @@ def try_persist_mined_product(
     name: str,
     external_url: str,
     cost_usd: float = 9.99,
+    listing_brl: Optional[float] = None,
     requester_user_id: Optional[str] = None,
     is_trending: Optional[bool] = True,
 ) -> Dict[str, Any]:
@@ -106,6 +107,7 @@ def try_persist_mined_product(
     URLs em `stub.nexus-drop.invalid` ignoram-se na vitrine pública se `NEXUS_MINING_STUB_PERSIST` estiver desligado.
     Deduplica por `external_url` (http) no mesmo âmbito (público vs tenant).
     `is_trending`: sinal da vitrine (listas tendência / radar); `None` grava NULL.
+    `listing_brl`: preço na listagem em reais (quando o scraper expõe); vai para ``prices.BRL`` no JSON.
     """
     user_id = _resolve_persist_user_id(requester_user_id=requester_user_id)
     if user_id is None and _stub_persist_enabled() and not _stub_user_id():
@@ -181,12 +183,20 @@ def try_persist_mined_product(
             }
 
         mined = datetime.now(timezone.utc)
+        price_row: Dict[str, float] = {"USD": float(cost_usd)}
+        if listing_brl is not None:
+            try:
+                brl_v = float(listing_brl)
+                if brl_v > 0:
+                    price_row["BRL"] = brl_v
+            except (TypeError, ValueError):
+                pass
         row = Product(
             user_id=user_id,
             name=name[:255],
             cost_usd=float(cost_usd),
             aliexpress_url=_aliexpress_product_url(source=source, external_url=external_url),
-            prices={"USD": float(cost_usd)},
+            prices=price_row,
             status="active",
             source=source[:64],
             external_url=external_url,

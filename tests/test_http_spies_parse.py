@@ -59,6 +59,19 @@ def test_amazon_finds_asin_from_dp_url_without_data_asin():
     assert c[0].listing_url == "https://www.amazon.com.br/dp/B0CL8H7GJL"
 
 
+def test_amazon_serp_extracts_brl_price_a_offscreen():
+    html = """
+    <div data-asin="B0TEST1234" data-component-type="s-search-result">
+      <span class="a-offscreen">R$&nbsp;1.234,56</span>
+      <a aria-label="Item com preço" href="/dp/B0TEST1234">x</a>
+    </div>
+    """
+    c = parse_amazon_search_asin_html(html, limit=5)
+    assert len(c) == 1
+    assert c[0].raw_metadata.get("asin") == "B0TEST1234"
+    assert c[0].price_listing == 1234.56
+
+
 def test_meli_search_json_basic():
     data = {
         "results": [
@@ -116,7 +129,11 @@ def test_meli_lista_html_ld_json_graph():
     html = """
     <script type="application/ld+json">
     {"@context":"https://schema.org","@graph":[
-      {"@type":"Product","name":"Fone X","offers":{"url":"https://www.mercadolivre.com.br/fone-x/p/MLB111"}}
+      {"@type":"Product","name":"Fone X","offers":{
+        "url":"https://www.mercadolivre.com.br/fone-x/p/MLB111",
+        "price": 99.9,
+        "priceCurrency": "BRL"
+      }}
     ]}
     </script>
     """
@@ -124,6 +141,7 @@ def test_meli_lista_html_ld_json_graph():
     assert len(c) == 1
     assert c[0].listing_url == "https://www.mercadolivre.com.br/fone-x/p/MLB111"
     assert "fone" in c[0].listing_title.lower()
+    assert c[0].price_listing == 99.9
 
 
 def test_magalu_next_products_path():

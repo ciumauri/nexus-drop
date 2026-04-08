@@ -193,10 +193,13 @@ def run_marketplace_spy_tick(
     persist_results: List[Dict[str, Any]] = []
     for c in merged[:persist_cap] if persist_cap else []:
         brl = c.price_listing
+        listing_brl: float | None = None
         if brl is not None and float(brl) > 0 and c.currency_listing.upper() in ("BRL", "R$", "BRL "):
-            usd = float(brl) * brl_usd
+            listing_brl = float(brl)
+            usd = listing_brl * brl_usd
         elif brl is not None and float(brl) > 0:
-            usd = float(brl) * brl_usd
+            listing_brl = float(brl)
+            usd = listing_brl * brl_usd
         else:
             usd = fallback_usd
         ext_url = (c.listing_url or "").strip() or f"https://stub.nexus-drop.invalid/{c.channel_id}"
@@ -206,6 +209,7 @@ def run_marketplace_spy_tick(
             name=name,
             external_url=ext_url,
             cost_usd=usd,
+            listing_brl=listing_brl,
             requester_user_id=requester_user_id,
             is_trending=bool(c.is_trending),
         )

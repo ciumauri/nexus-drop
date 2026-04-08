@@ -46,9 +46,37 @@ def candidates_from_meli_search_json(data: Dict[str, Any], lim: int) -> List[Mar
     return out
 
 
-def _meli_listing_urls_from_ld_json(html: str) -> List[str]:
-    """URLs `/p/MLB…` em ``application/ld+json`` (frontend search-nordic costuma encher o grafo Schema.org)."""
-    out: List[str] = []
+def _meli_currency_ok_for_br(cc: str) -> bool:
+    t = (cc or "").strip().upper()
+    return t in ("", "BRL")
+
+
+def _meli_float_price(pv: Any) -> float | None:
+    if pv is None:
+        return None
+    try:
+        x = float(pv)
+    except (TypeError, ValueError):
+        return None
+    return x if x > 0 else None
+
+
+def _meli_register_ld_offer(url: str, price: Any, currency: str, urls_out: List[str], prices: Dict[str, float]) -> None:
+    if not isinstance(url, str) or not re.search(r"mercadolivre\.com\.br/.+/p/MLB\d+", url, re.I):
+        return
+    key = url.split("#")[0].strip()
+    if not _meli_currency_ok_for_br(currency):
+        return
+    pl = _meli_float_price(price)
+    urls_out.append(key)
+    if pl is not None:
+        prices[key] = pl
+
+
+def _meli_ld_json_urls_and_prices(html: str) -> tuple[List[str], Dict[str, float]]:
+    """URLs `/p/MLB…` e preço BRL por URL a partir de ``application/ld+json`` (Schema.org)."""
+    urls_out: List[str] = []
+    prices: Dict[str, float] = {}
     for m in re.finditer(
         r'<script[^>]+type\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script>',
         html,
@@ -62,47 +90,72 @@ def _meli_listing_urls_from_ld_json(html: str) -> List[str]:
         except json.JSONDecodeError:
             continue
 
-        def _urls_from_product(node: Dict[str, Any]) -> None:
+        def _from_product(node: Dict[str, Any]) -> None:
             typ = node.get("@type")
             is_prod = typ == "Product" or (isinstance(typ, list) and "Product" in typ)
             if not is_prod:
                 return
             off = node.get("offers")
-            cand: List[str] = []
-            if isinstance(off, dict) and isinstance(off.get("url"), str):
-                cand.append(off["url"])
+            if isinstance(off, dict):
+                u = off.get("url")
+                cc = str(off.get("priceCurrency") or "")
+                pv = off.get("price")
+                if isinstance(u, str):
+                    _meli_register_ld_offer(u, pv, cc, urls_out, prices)
             elif isinstance(off, list):
                 for o in off:
-                    if isinstance(o, dict) and isinstance(o.get("url"), str):
-                        cand.append(o["url"])
-            for u in cand:
-                if re.search(r"mercadolivre\.com\.br/.+/p/MLB\d+", u, re.I):
-                    out.append(u.split("#")[0])
+                    if not isinstance(o, dict):
+                        continue
+                    u = o.get("url")
+                    if not isinstance(u, str):
+                        continue
+                    cc = str(o.get("priceCurrency") or "")
+                    pv = o.get("price")
+                    _meli_register_ld_offer(u, pv, cc, urls_out, prices)
 
         if isinstance(data, dict):
             graph = data.get("@graph")
             if isinstance(graph, list):
                 for node in graph:
                     if isinstance(node, dict):
-                        _urls_from_product(node)
-            _urls_from_product(data)
+                        _from_product(node)
+            _from_product(data)
         elif isinstance(data, list):
             for node in data:
                 if isinstance(node, dict):
-                    _urls_from_product(node)
+                    _from_product(node)
                     g2 = node.get("@graph")
                     if isinstance(g2, list):
                         for n2 in g2:
                             if isinstance(n2, dict):
-                                _urls_from_product(n2)
-    return out
+                                _from_product(n2)
+    return urls_out, prices
+
+
+def _meli_listing_urls_from_ld_json(html: str) -> List[str]:
+    urls, _ = _meli_ld_json_urls_and_prices(html)
+    return urls
+
+
+def _meli_price_for_listing_url(base: str, prices: Dict[str, float]) -> float | None:
+    if base in prices:
+        return prices[base]
+    m_cat = re.search(r"/p/(MLB\d+)\b", base, re.I)
+    if not m_cat:
+        return None
+    cat = m_cat.group(1).upper()
+    for k, v in prices.items():
+        if cat in k.upper():
+            return v
+    return None
 
 
 def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCandidate]:
     """Extrai anúncios da lista ML: hrefs, JSON-LD Product/offers.url, produto.mercadolivre…/MLB-…"""
     text = html.replace("&amp;", "&")
     raw_hrefs: List[str] = []
-    raw_hrefs.extend(_meli_listing_urls_from_ld_json(text))
+    _ld_urls, ld_prices = _meli_ld_json_urls_and_prices(text)
+    raw_hrefs.extend(_ld_urls)
     for pat in (
         r'href="(https://www\.mercadolivre\.com\.br/[^"]+/p/MLB\d+[^"]*)',
         r"href='(https://www\.mercadolivre\.com\.br/[^']+/p/MLB\d+[^']*)",
@@ -140,12 +193,13 @@ def parse_meli_lista_html(html: str, *, limit: int) -> List[MarketplaceTrendCand
             else:
                 meli_id = ""
                 title = "Mercado Livre"
+        pl_meli = _meli_price_for_listing_url(base, ld_prices)
         out.append(
             MarketplaceTrendCandidate(
                 channel_id="meli_br",
                 listing_title=title or "Mercado Livre",
                 listing_url=base,
-                price_listing=None,
+                price_listing=pl_meli,
                 currency_listing="BRL",
                 is_trending=True,
                 raw_metadata={"meli_id": meli_id, "source": "lista_html"},
