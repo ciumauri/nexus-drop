@@ -41,6 +41,9 @@ class NexusOrchestrator:
 
         description = (product_data.get("aliexpress_description") or "") or ""
 
+        listing_brl_anchor: Optional[float] = None
+        use_listing_brl_for_prices = False
+
         if existing_product_id is not None:
             from src.Infrastructure.Persistence.database import SessionLocal
             from src.Infrastructure.Persistence.repositories import ProductRepository
@@ -53,10 +56,32 @@ class NexusOrchestrator:
                     raise ValueError(f"Produto {existing_product_id} não encontrado.")
                 if user_id and prod_row.user_id and prod_row.user_id != user_id:
                     raise ValueError("Produto não pertence ao utilizador.")
+                cost_raw = prod_row.cost_usd
+                cost_f = float(cost_raw) if cost_raw is not None else 0.0
+                use_listing_brl_for_prices = cost_f <= 0
+                lb_attr = getattr(prod_row, "listing_price_brl", None)
+                if lb_attr is not None:
+                    try:
+                        listing_brl_anchor = float(lb_attr)
+                    except (TypeError, ValueError):
+                        listing_brl_anchor = None
+                if (
+                    (listing_brl_anchor is None or listing_brl_anchor <= 0)
+                    and isinstance(prod_row.prices, dict)
+                ):
+                    br_json = prod_row.prices.get("BRL")
+                    if br_json is not None:
+                        try:
+                            listing_brl_anchor = float(br_json)
+                        except (TypeError, ValueError):
+                            listing_brl_anchor = None
+                if listing_brl_anchor is not None and listing_brl_anchor <= 0:
+                    listing_brl_anchor = None
+
                 product = GlobalProduct(
                     id=str(prod_row.id),
                     name=prod_row.name,
-                    cost_usd=float(prod_row.cost_usd or 0),
+                    cost_usd=float(cost_raw or 0),
                 )
                 url = (prod_row.aliexpress_url or "") or ""
             finally:
@@ -78,6 +103,17 @@ class NexusOrchestrator:
             "BRL": product.calculate_price(brl_rate, 0.12, 0.20, 0.40),
             "EUR": product.calculate_price(eur_rate, 0.10, 0.16, 0.40),
         }
+        if (
+            existing_product_id is not None
+            and use_listing_brl_for_prices
+            and listing_brl_anchor is not None
+            and listing_brl_anchor > 0
+        ):
+            prices["BRL"] = round(listing_brl_anchor, 2)
+            if brl_rate > 0:
+                prices["USD"] = round(listing_brl_anchor / brl_rate, 2)
+            if eur_rate > 0 and brl_rate > 0:
+                prices["EUR"] = round((listing_brl_anchor / brl_rate) * eur_rate, 2)
 
         selection, used_llm = self.selector.select(
             product_title=product.name,

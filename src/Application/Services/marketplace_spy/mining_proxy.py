@@ -1,4 +1,9 @@
-"""Proxy opcional para mineração Playwright (variáveis de ambiente — não commits com segredos)."""
+"""Proxy opcional para mineração Playwright (variáveis de ambiente — não commits com segredos).
+
+O GET do ML (urllib) usa o mesmo URL que Playwright. Se o proxy exigir autenticação,
+use credenciais no URL (senão o túnel HTTPS responde 407), por exemplo:
+``http://utilizador:password@host:porta`` em ``CUSTOM_PROXIES`` / ``NEXUS_MINING_PROXY_LIST``.
+"""
 
 from __future__ import annotations
 

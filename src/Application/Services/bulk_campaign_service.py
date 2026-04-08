@@ -150,11 +150,21 @@ def _campaign_dict_to_publish_data(
                 "body_text": "",
                 "cta_text": "Comprar",
             }
-    prices = product.get("prices") or {}
-    if not isinstance(prices, dict) or not prices:
+    raw_px = product.get("prices") or {}
+    prices: Dict[str, float] = {}
+    if isinstance(raw_px, dict):
+        for k, v in raw_px.items():
+            if v is None:
+                continue
+            try:
+                fv = float(v)
+            except (TypeError, ValueError):
+                continue
+            if fv >= 0:
+                prices[str(k)] = fv
+    if not prices:
         brl_lp = product.get("listing_price_brl")
         usd_c = product.get("cost_usd")
-        prices = {}
         if isinstance(brl_lp, (int, float)) and float(brl_lp) > 0:
             prices["BRL"] = float(brl_lp)
         if isinstance(usd_c, (int, float)) and float(usd_c) > 0:
@@ -171,7 +181,7 @@ def _campaign_dict_to_publish_data(
     return CampaignData(
         product_name=str(product.get("name") or "Produto"),
         product_description="",
-        prices={str(k): float(v) for k, v in prices.items()},
+        prices={str(k): float(v) for k, v in prices.items() if v is not None},
         images=images,
         copies=normalized,
         target_markets=target_markets,
